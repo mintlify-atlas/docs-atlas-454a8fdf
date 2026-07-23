@@ -1,5 +1,5 @@
 ---
-title: "Kitchen Display System for Restaurant Equis"
+title: "Kitchen Display System (KDS) — Equis Restaurant App"
 sidebarTitle: "Kitchen"
 description: "The Kitchen module gives cooks a real-time view of active orders. Update order status from Recibido to Preparando to Listo with a single tap."
 ---
@@ -8,7 +8,7 @@ The Kitchen Display System (KDS) is the cooks' real-time command center inside R
 
 ## Active Orders Feed
 
-The Kitchen module polls `GET /api/ordenes?estatus=activo` to retrieve all orders with a status of `Recibido` or `Preparando`. Completed (`Listo`) orders remain visible on the board until they are removed from the active feed on the next refresh cycle, giving staff a moment to confirm they are ready for dispatch.
+The Kitchen module polls `GET /api/ordenes?estatus=activo` to retrieve all orders with a status of `Recibido` or `Preparando`. The backend filters to only those two statuses; orders that have already reached `Listo` or `Entregado` are not included in the active feed and will not appear on the board.
 
 The view auto-refreshes every **30 seconds** via a `setInterval` loop. A manual **Actualizar** button is also available in the header for immediate on-demand refresh without waiting for the next cycle.
 
@@ -29,7 +29,7 @@ Cards in `Preparando` status that have been open for **10 minutes or more** are 
 
 ## Status Workflow
 
-Each order progresses through four statuses. The kitchen manages the first three transitions; delivery/collection marks the final step.
+Each order progresses through four statuses. The kitchen manages the first two transitions; `Listo` indicates readiness for delivery, and `Entregado` is the terminal state set after hand-off.
 
 <Steps>
   <Step title="Recibido">
@@ -53,10 +53,10 @@ Each order progresses through four statuses. The kitchen manages the first three
     ```
   </Step>
   <Step title="Listo">
-    The order is ready for the customer. The card footer changes to a green **✓ Listo para entregar** banner and the action button is replaced. A success toast notification fires: *"Orden #X lista para entregar"*. The order remains on the board until the next auto-refresh clears it from the active feed.
+    The order is ready for the customer. Once updated to `Listo`, the order is no longer returned by the `?estatus=activo` feed and will be removed from the board on the next refresh cycle. A success toast fires: *"Orden #X lista para entregar"*.
   </Step>
   <Step title="Entregado">
-    The order has been handed to the customer or dispatched for delivery. This status is set downstream (e.g. by front-of-house staff or an automated workflow) and removes the order from the kitchen board entirely.
+    The order has been handed to the customer or dispatched for delivery. This is the terminal status. It can be set via `PUT /api/ordenes/{id_pedido}` with `{ "Estatus_Orden": "Entregado" }` and removes the order from all active views.
   </Step>
 </Steps>
 

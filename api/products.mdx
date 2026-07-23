@@ -1,7 +1,7 @@
 ---
-title: "Products API — Menu Catalog Endpoints"
+title: "Products API — Menu Catalog for Restaurant Equis"
 sidebarTitle: "Products"
-description: "REST endpoints for the Restaurant Equis menu catalog. List all dishes with category filtering, or create new dishes. Available at /api/productos and /api/platos."
+description: "REST endpoints for the Restaurant Equis menu catalog. List dishes with category filtering, or create new dishes via /api/productos and /api/platos."
 ---
 
 The Products API exposes the Restaurant Equis menu catalog — every dish that can be ordered by a customer. Dishes (called *platos* internally) belong to one of five categories and carry a name, optional description, and a unit price. Two router prefixes cover the same catalog: `/api/productos` (legacy-compatible, returns `dict` responses) and `/api/platos` (returns Pydantic-validated `PlatoOut` responses). `POST` for creating new dishes is only available under `/api/platos`.
@@ -48,34 +48,34 @@ Returns every dish in the menu catalog. Apply the optional `?categoria=` query p
 
 ### Response
 
-Returns an array of dish objects. Fields present under both `/api/productos` and `/api/platos`:
+Returns an array of dish objects. Both `/api/productos` and `/api/platos` return the following fields:
 
 <ResponseField name="id_producto" type="integer">
-  Alias for `id_plato`. Included for legacy frontend compatibility.
+  Alias for `id_plato`. Present in `/api/productos` (dict response) for legacy frontend compatibility.
 </ResponseField>
 
 <ResponseField name="id_plato" type="integer">
-  Auto-incremented primary key of the dish record.
+  Auto-incremented primary key of the dish record. Present under both endpoints.
 </ResponseField>
 
 <ResponseField name="nombre" type="string">
-  Display name of the dish, e.g. `"Pabellón Criollo"`.
+  Display name of the dish, e.g. `"Pabellón Criollo"`. Present under both endpoints.
 </ResponseField>
 
 <ResponseField name="descripcion" type="string">
-  Optional description of the dish. Returns an empty string `""` when not set (on the `/api/productos` endpoint) or `null` (on `/api/platos` via `PlatoOut`).
+  Optional description of the dish. Returns an empty string `""` when not set on `/api/productos`; returns `null` on `/api/platos` (via `PlatoOut`).
 </ResponseField>
 
 <ResponseField name="precio" type="number">
-  Unit price of the dish as a floating-point number, e.g. `12.50`.
+  Unit price of the dish as a floating-point number, e.g. `12.50`. Present under both endpoints.
 </ResponseField>
 
 <ResponseField name="categoria" type="string">
-  Category the dish belongs to. One of `entrada`, `plato_principal`, `postre`, `bebida`, `acompañante`.
+  Category the dish belongs to. One of `entrada`, `plato_principal`, `postre`, `bebida`, `acompañante`. Present under both endpoints.
 </ResponseField>
 
 <ResponseField name="disponible" type="boolean">
-  Always `true` in the current implementation. Reserved for future availability toggles.
+  Always `true` in the current implementation. **Only present on `/api/productos`** (dict response); not included in the `PlatoOut` schema returned by `/api/platos`.
 </ResponseField>
 
 ---

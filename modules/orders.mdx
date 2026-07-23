@@ -1,7 +1,7 @@
 ---
-title: "Orders History and Management in Restaurant Equis"
+title: "Order History and Management — Restaurant Equis App"
 sidebarTitle: "Orders"
-description: "The Orders module gives supervisors a complete history of all orders, with filtering by status, detailed ticket view, and the ability to cancel active orders."
+description: "Complete order history with status filtering, itemised ticket detail including IVA, and permanent cancellation via DELETE that cascades to invoice records."
 ---
 
 The Orders module is the supervisory view for all transactions recorded in Restaurant Equis. It loads the complete order history from the database, provides status-based filtering and count cards, and lets supervisors drill into any individual ticket to see a full itemised breakdown — including IVA — and, where applicable, cancel orders that have not yet been completed.
@@ -52,7 +52,7 @@ Example detail breakdown:
 
 ## Cancelling an Order
 
-Orders that have **not yet reached `Listo` status** show a red **Cancelar pedido** button at the bottom of their detail panel. Clicking it prompts a browser confirmation dialog before proceeding:
+Orders whose status is **not `Listo`** show a red **Cancelar pedido** button at the bottom of their detail panel (this includes `Recibido`, `Preparando`, and `Entregado`). Clicking it prompts a browser confirmation dialog before proceeding:
 
 ```
 ¿Cancelar el pedido #42 de JUAN PEREZ? Esta acción no se puede deshacer.

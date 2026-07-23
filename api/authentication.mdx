@@ -1,10 +1,10 @@
 ---
-title: "API Authentication in Restaurant Equis"
+title: "API Authentication and Security for Restaurant Equis"
 sidebarTitle: "Authentication"
-description: "Restaurant Equis API endpoints are open by default — no authentication tokens are required. CORS is controlled via the CORS_ORIGINS environment variable."
+description: "Restaurant Equis API endpoints are open by default — no tokens required. CORS uses allow_origins=[\"*\"] and network-level controls secure the deployment."
 ---
 
-Restaurant Equis is a self-hosted, internal tool designed for deployment on a private LAN or a dedicated VPS where the frontend and backend share the same server. The current version (1.1.0) does not implement token-based authentication — every `/api/` endpoint is publicly accessible to any client that can reach the server within the configured CORS origins. This is intentional: the system is built for a trusted internal network where a kitchen display, a cashier terminal, and a manager's laptop are all on the same local network, not the open internet.
+Restaurant Equis is a self-hosted, internal tool designed for deployment on a private LAN or a dedicated VPS where the frontend and backend share the same server. The current version (1.1.0) does not implement token-based authentication — every `/api/` endpoint is publicly accessible to any client that can reach the server. This is intentional: the system is built for a trusted internal network where a kitchen display, a cashier terminal, and a manager's laptop are all on the same local network, not the open internet.
 
 ---
 
@@ -32,16 +32,16 @@ curl -X POST http://localhost:5000/api/ordenes \
 ```
 
 <Note>
-  The absence of authentication is a deliberate design choice for v1.0. The security boundary is the **network** (Nginx + firewall rules), not the API layer. See the Production Security Recommendations section below for how to harden this correctly.
+  The absence of authentication is a deliberate design choice for v1.1. The security boundary is the **network** (Nginx + firewall rules), not the API layer. See the Production Security Recommendations section below for how to harden this correctly.
 </Note>
 
 ---
 
-## CORS Protection
+## CORS Configuration
 
-Although the API does not use tokens, the browser's same-origin policy enforces a first layer of protection for web clients. FastAPI's `CORSMiddleware` is configured using the `CORS_ORIGINS` environment variable, which controls which browser origins are permitted to make cross-origin requests.
+Although the API does not use tokens, the browser's same-origin policy enforces a first layer of protection for web clients. FastAPI's `CORSMiddleware` is added in `backend/main.py`.
 
-The middleware configuration in `backend/main.py` is:
+The exact middleware block from source is:
 
 ```python
 raw_origins = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://158.220.100.226,http://localhost:3000")
@@ -56,19 +56,21 @@ app.add_middleware(
 )
 ```
 
+<Warning>
+  **`CORS_ORIGINS` does not currently affect the running middleware.** The `origins` list is computed from the environment variable, but `allow_origins=["*"]` is hardcoded in the `add_middleware` call — the `origins` variable is never passed through. Every browser origin is permitted regardless of what `CORS_ORIGINS` is set to. To enforce origin restrictions, change `allow_origins=["*"]` to `allow_origins=origins` in `backend/main.py` and redeploy.
+</Warning>
+
 <Tabs>
   <Tab title="Development">
-    During local development no `CORS_ORIGINS` value needs to be set. The middleware is configured with `allow_origins=["*"]`, which permits requests from any browser origin — including `http://localhost:3000` and `http://localhost:5173` (Vite's default port).
+    During local development no `CORS_ORIGINS` value needs to be set. The middleware permits requests from any browser origin (`allow_origins=["*"]`), including `http://localhost:3000` and `http://localhost:5173` (Vite's default dev-server port).
   </Tab>
   <Tab title="Production">
-    In a production deployment it is strongly recommended to set `CORS_ORIGINS` to the exact public URL of the frontend. Pass a comma-separated list if you have multiple allowed origins:
+    In production, most browser traffic is **same-origin** — the React SPA and the API are served from the same host via Nginx, so the browser never triggers a CORS preflight. For cross-origin clients (e.g., a separate admin dashboard), you would need to first fix the `allow_origins` wiring as described in the warning above, then set `CORS_ORIGINS` to the allowed origins:
 
     ```bash
-    # In your systemd unit or .env file
+    # In your systemd unit or .env file — only effective after fixing allow_origins wiring
     CORS_ORIGINS=http://restauranteequis.158.220.100.226.nip.io
     ```
-
-    Because the frontend and backend share the same origin through the Nginx reverse proxy, most production browser traffic never triggers a CORS preflight at all — the browser sees it as same-origin.
   </Tab>
 </Tabs>
 
@@ -82,8 +84,17 @@ Even without token-based authentication, a well-configured deployment is secure 
   <Step title="Deploy behind Nginx — never expose port 5000 publicly">
     Uvicorn listens on `127.0.0.1:5000` (loopback only). Nginx is the only process that should bind to port 80/443 and forward `/api/` requests internally. This means the FastAPI process is unreachable from outside the server.
   </Step>
-  <Step title="Set CORS_ORIGINS to the exact frontend URL">
-    Lock down which browser origins can make cross-origin API calls. Avoid leaving `allow_origins=["*"]` in a production `.env` file.
+  <Step title="Fix CORS origin wiring before restricting origins">
+    The current `allow_origins=["*"]` is hardcoded. To lock down which browser origins can make cross-origin requests, replace that literal with the computed `origins` list and redeploy:
+
+    ```python
+    # backend/main.py — change this line:
+    allow_origins=["*"],
+    # to:
+    allow_origins=origins,
+    ```
+
+    Then set `CORS_ORIGINS` in your `.env` or systemd unit to the exact frontend URL:
 
     ```bash
     CORS_ORIGINS=http://restauranteequis.158.220.100.226.nip.io
@@ -140,5 +151,5 @@ This architecture means that even though the API has no token authentication, an
 </Warning>
 
 <Note>
-  Authentication is a planned enhancement for future versions of Restaurant Equis. Version 1.0/1.1 targets a closed, trusted LAN deployment where all users are physical staff inside the restaurant. A future release could introduce role-based JWT authentication — for example, restricting the `DELETE` endpoints to manager-level tokens and the reporting endpoints to supervisors — without breaking the existing endpoint structure.
+  Authentication is a planned enhancement for future versions of Restaurant Equis. Version 1.1 targets a closed, trusted LAN deployment where all users are physical staff inside the restaurant. A future release could introduce role-based JWT authentication — for example, restricting the `DELETE` endpoints to manager-level tokens and the reporting endpoints to supervisors — without breaking the existing endpoint structure.
 </Note>

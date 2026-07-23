@@ -152,19 +152,19 @@ Returns an array of order objects. Each object has the same shape as the respons
 </ResponseField>
 
 <ResponseField name="mesa" type="integer | null">
-  Table number for dine-in orders; `null` otherwise.
+  Alias for `id_mesa`. Table number for dine-in orders; `null` for pickup/delivery orders.
 </ResponseField>
 
 <ResponseField name="id_mesa" type="integer | null">
-  Alias for `mesa`.
+  Table number for `mesa`-type orders; `null` for pickup/delivery. Canonical DB column name.
 </ResponseField>
 
 <ResponseField name="direccion" type="string | null">
-  Delivery address; `null` for non-delivery orders.
+  Alias for `direccion_envio`. Delivery address; `null` for non-delivery orders.
 </ResponseField>
 
 <ResponseField name="direccion_envio" type="string | null">
-  Alias for `direccion`.
+  Delivery address used when `tipo_pedido` is `delivery`; `null` otherwise. Canonical DB column name.
 </ResponseField>
 
 <ResponseField name="items" type="array">

@@ -1,7 +1,7 @@
 ---
-title: "System Architecture of Restaurant Equis"
+title: "Restaurant Equis Architecture: React, FastAPI & PostgreSQL"
 sidebarTitle: "Architecture"
-description: "How Restaurant Equis connects a React 19 SPA, FastAPI REST backend, and PostgreSQL database through Nginx as a reverse proxy."
+description: "How Restaurant Equis wires a React 19 SPA, FastAPI REST backend, and PostgreSQL 15 database together through Nginx acting as the production reverse proxy."
 ---
 
 Restaurant Equis follows a classic three-tier web architecture: a React 19 single-page application (SPA) handles the presentation layer, a FastAPI service owns the business logic and data access layer, and PostgreSQL persists all restaurant state. In production these three tiers are stitched together by Nginx, which acts as the single public-facing entry point — serving pre-compiled static frontend files for every non-API route and transparently forwarding all `/api/*` requests to the FastAPI process listening on port 5000. In development, Vite's dev server replaces Nginx for the frontend while Uvicorn runs the backend directly.

@@ -1,5 +1,5 @@
 ---
-title: "Inventory Management for Restaurant Equis"
+title: "Inventory and Stock Management for Restaurant Equis"
 sidebarTitle: "Inventory"
 description: "Track ingredient stock levels, set minimum thresholds and reorder points, and get visual alerts when items fall below their minimum stock level."
 ---
@@ -22,12 +22,12 @@ All items are fetched on mount via `GET /api/inventario`. The table columns map 
   Unit of measure (maps to `Unidad_Medida`). Accepted values: `kg`, `g`, `L`, `mL`, `unidad`, `paquete`, `caja`, `bolsa`, `litro`.
 </ParamField>
 
-<ParamField path="precio_costo" type="number">
-  Unit cost price in USD. Used for cost reporting purposes.
-</ParamField>
-
 <ParamField path="stock_minimo" type="number">
   Minimum acceptable stock level (maps to `Stock_Minimo`). When `stock ≤ stock_minimo`, the item is flagged as low-stock.
+</ParamField>
+
+<ParamField path="Punto_Reorden" type="number">
+  Reorder point (maps to `Punto_Reorden`). When not provided on creation, defaults to `stock_minimo × 1.5`. Returned in the API response for reference.
 </ParamField>
 
 ## Stock Alerts
@@ -56,7 +56,6 @@ Content-Type: application/json
   "nombre": "Carne de res",
   "stock": 50,
   "unidad": "kg",
-  "precio_costo": 8.50,
   "stock_minimo": 10
 }
 ```
@@ -77,7 +76,6 @@ Content-Type: application/json
   "nombre": "Carne de res",
   "stock": 35,
   "unidad": "kg",
-  "precio_costo": 9.00,
   "stock_minimo": 10
 }
 ```
@@ -111,5 +109,6 @@ Inventory items are stored in the **`Inventario.Insumos`** table inside a Postgr
 | `stock` | `Stock_Actual` |
 | `unidad` | `Unidad_Medida` |
 | `stock_minimo` | `Stock_Minimo` |
+| `Punto_Reorden` | `Punto_Reorden` |
 
 The frontend API layer (`src/api/index.ts`) normalises both naming conventions so that the UI works regardless of which form the backend returns.

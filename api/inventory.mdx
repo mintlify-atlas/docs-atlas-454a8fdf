@@ -1,7 +1,7 @@
 ---
 title: "Inventory API — Stock Management Endpoints"
 sidebarTitle: "Inventory"
-description: "REST endpoints for managing restaurant inventory items. List stock levels, create new items, update quantities, and delete items. Base path: /api/inventario."
+description: "REST endpoints for restaurant inventory management. List stock levels, create new items, update quantities, and delete. Base path: /api/inventario."
 ---
 
 The Inventory API manages the `Inventario.Insumos` table — the raw supply items (insumos) that the kitchen tracks for stock control. Each insumo records a current stock level (`Stock_Actual`), a minimum threshold (`Stock_Minimo`), and a reorder point (`Punto_Reorden`) used to trigger procurement alerts. The API is available under `/api/inventario`.

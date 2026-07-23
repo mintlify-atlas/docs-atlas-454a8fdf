@@ -1,14 +1,14 @@
 ---
-title: "Reports and KPI Dashboard for Restaurant Equis"
+title: "Reports and KPI Analytics Dashboard — Restaurant Equis"
 sidebarTitle: "Reports"
-description: "View 30-day KPIs including total orders, gross revenue, and average preparation time. Filter the orders table by status and time period, and export to CSV."
+description: "Rolling 30-day KPIs for orders, revenue, and prep time. Filter the orders table by status and period (hoy/semana/mes), then export results to CSV."
 ---
 
 The Reports module gives management a data-driven view of restaurant performance. On load it fetches two independent data sets in parallel: a KPI summary card set powered by `GET /api/reportes/resumen`, and a filterable orders table powered by `GET /api/reportes/pedidos`. Both data sets refresh automatically whenever the status or period filter changes. The paginated orders table can be exported to a CSV file at any time with a single click.
 
 ## KPI Summary Cards
 
-The three summary cards at the top of the dashboard are populated from `GET /api/reportes/resumen`. Each card shows a metric value, a trending indicator, and a percentage change compared to the previous 30-day period.
+The three summary cards at the top of the dashboard are populated from `GET /api/reportes/resumen`. Each card shows a metric value and a trending indicator comparing the current 30-day period against the previous 30-day period.
 
 <ResponseField name="total_pedidos" type="number">
   Total number of orders recorded in the current 30-day window. Displayed with a percentage change (`pct_cambio_pedidos`) versus the previous equivalent period — rendered as a green upward arrow when positive and a red downward arrow when negative.
@@ -19,7 +19,7 @@ The three summary cards at the top of the dashboard are populated from `GET /api
 </ResponseField>
 
 <ResponseField name="tiempo_promedio_seg" type="number">
-  Average order completion time in seconds, measured from `hora_creacion` to the moment the order reached `Listo` status. Displayed in a human-readable `Xm YYs` format. No percentage change comparison is shown for this metric.
+  Average order completion time in seconds, measured from `hora_creacion` to the moment the order reached `Listo` or `Entregado` status. Displayed in a human-readable `Xm YYs` format. No percentage change comparison is shown for this metric.
 </ResponseField>
 
 <ResponseField name="pct_cambio_pedidos" type="number">
@@ -70,10 +70,10 @@ Two independent filters are applied as query parameters when fetching from `GET 
 | Button label | Value sent | Description |
 |---|---|---|
 | Hoy | `hoy` | Orders created on the current calendar day |
-| 7 días | `7d` | Orders from the last 7 days |
-| 30 días | `30d` | Orders from the last 30 days |
+| 7 días | `semana` | Orders from the last 7 days |
+| 30 días | `mes` | Orders from the last 30 days |
 
-Both filters can be combined — for example `?estado=Listo&periodo=7d` returns all completed orders from the past week.
+Both filters can be combined — for example `?estado=Listo&periodo=semana` returns all completed orders from the past week.
 
 ## CSV Export
 

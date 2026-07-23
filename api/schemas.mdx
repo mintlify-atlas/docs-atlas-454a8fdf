@@ -1,5 +1,5 @@
 ---
-title: "Data Models and Schemas for Restaurant Equis API"
+title: "Restaurant Equis API — Pydantic and ORM Data Models"
 sidebarTitle: "Data Models"
 description: "Pydantic schemas and SQLAlchemy ORM models used by the Restaurant Equis API. Covers orders, products, inventory, suppliers, and reports data shapes."
 ---
@@ -58,6 +58,58 @@ class EstadoPagoEnum(str, enum.Enum):
 <Note>
   `CategoriaPlatoEnum.acompanante` is stored as the Unicode string `"acompañante"` (with ñ) in PostgreSQL. Ensure your HTTP client sends the string encoded as UTF-8.
 </Note>
+
+---
+
+## Table Models
+
+### `public.mesa` — Table Management
+
+`MesaIn` and `MesaOut` represent a physical dining table in the restaurant. Use these schemas when creating or reading table records via `/api/mesas`.
+
+<Accordion title="MesaIn — Create/Update Table">
+  Sent as the JSON body when creating a new table.
+
+  <ResponseField name="capacidad" type="integer" required>
+    Seating capacity of the table (number of guests it can accommodate).
+  </ResponseField>
+
+  <ResponseField name="estado" type="EstadoMesaEnum">
+    Current status of the table. Defaults to `disponible` when omitted. One of `disponible`, `ocupada`, `reservada`, or `fuera_de_servicio`.
+  </ResponseField>
+
+  <ResponseField name="ubicacion" type="string">
+    Free-text location description (e.g., `"Terraza"`, `"Salón principal"`). Optional; stored as up to 100 characters.
+  </ResponseField>
+
+  ```json Example MesaIn body
+  {
+    "capacidad": 4,
+    "estado": "disponible",
+    "ubicacion": "Terraza"
+  }
+  ```
+</Accordion>
+
+<Accordion title="MesaOut — Table Response">
+  Returned by `GET /api/mesas` and `POST /api/mesas`. Extends `MesaIn` with the auto-generated primary key.
+
+  <ResponseField name="id_mesa" type="integer">
+    Auto-generated primary key for the table.
+  </ResponseField>
+
+  <ResponseField name="capacidad" type="integer">
+    Seating capacity.
+  </ResponseField>
+
+  <ResponseField name="estado" type="EstadoMesaEnum">
+    Current table status.
+  </ResponseField>
+
+  <ResponseField name="ubicacion" type="string">
+    Location description. `null` if not set.
+  </ResponseField>
+</Accordion>
 
 ---
 
@@ -203,6 +255,59 @@ class EstadoPagoEnum(str, enum.Enum):
       </ResponseField>
     </Expandable>
   </ResponseField>
+</Accordion>
+
+<Accordion title="PedidoUpdateEstatus — Update Order Status">
+  Sent as the JSON body when updating only the status of an existing order via `PUT /api/pedidos/{id}`.
+
+  <ResponseField name="estado_orden" type="EstadoOrdenEnum" required>
+    The new lifecycle status to assign to the order. One of `recibido`, `preparando`, `listo`, or `entregado`.
+  </ResponseField>
+
+  ```json Example PedidoUpdateEstatus body
+  {
+    "estado_orden": "preparando"
+  }
+  ```
+</Accordion>
+
+<Accordion title="FacturaIn — Create Invoice">
+  Sent as the JSON body when generating a new invoice via `POST /api/facturas`.
+
+  <ResponseField name="num_ticket" type="integer" required>
+    Foreign key to the originating order (`public.pedido.num_ticket`). One invoice per order — this value must be unique.
+  </ResponseField>
+
+  <ResponseField name="subtotal" type="float" required>
+    Pre-tax order total.
+  </ResponseField>
+
+  <ResponseField name="impuesto" type="float">
+    Tax amount to apply. Defaults to `0` when omitted.
+  </ResponseField>
+
+  <ResponseField name="total" type="float" required>
+    Final amount charged (`subtotal + impuesto`).
+  </ResponseField>
+
+  <ResponseField name="estado_pago" type="EstadoPagoEnum">
+    Payment status at the time of invoice creation. Defaults to `pendiente` when omitted.
+  </ResponseField>
+
+  <ResponseField name="metodo_pago" type="string">
+    Payment method description (e.g., `"efectivo"`, `"tarjeta"`). Optional; stored as up to 30 characters.
+  </ResponseField>
+
+  ```json Example FacturaIn body
+  {
+    "num_ticket": 17,
+    "subtotal": 24.48,
+    "impuesto": 3.67,
+    "total": 28.15,
+    "estado_pago": "pagado",
+    "metodo_pago": "tarjeta"
+  }
+  ```
 </Accordion>
 
 <Accordion title="FacturaOut — Invoice Response">

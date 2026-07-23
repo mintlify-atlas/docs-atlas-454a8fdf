@@ -1,10 +1,10 @@
 ---
-title: "Supplier Directory for Restaurant Equis"
+title: "Supplier Directory and Contact Management — Equis"
 sidebarTitle: "Suppliers"
-description: "Maintain a complete directory of ingredient suppliers with RIF (tax ID), contact person, phone, email, and location. Supports full CRUD operations."
+description: "Maintain a complete directory of ingredient suppliers with RIF (tax ID), contact person, phone, email, city, and address. Supports full CRUD operations."
 ---
 
-The Suppliers module provides the purchasing team with a centralised directory of all ingredient and supply vendors used by Restaurant Equis. Each record stores the company name, Venezuelan tax ID (RIF), primary contact person, phone number, and email address. The module supports full create, read, update, and delete operations through a modal form, with table and email values rendered as clickable `tel:` and `mailto:` links for quick outreach.
+The Suppliers module provides the purchasing team with a centralised directory of all ingredient and supply vendors used by Restaurant Equis. Each record stores the company name, Venezuelan tax ID (RIF), primary contact person, phone number, email address, city, and physical address. The module supports full create, read, update, and delete operations through a modal form, with phone and email values rendered as clickable `tel:` and `mailto:` links for quick outreach.
 
 ## Supplier Records
 
@@ -27,12 +27,20 @@ All suppliers are fetched on mount via `GET /api/proveedores`. Each record expos
 </ParamField>
 
 <ParamField path="email" type="string">
-  Supplier email address (maps to `Email_Empresa`). Optional. Rendered as a `mailto:` link when present. Example: `ventas@empresa.com`.
+  Supplier email address (maps to `Email_Empresa`). Rendered as a `mailto:` link when present. Example: `ventas@empresa.com`.
+</ParamField>
+
+<ParamField path="Ciudad" type="string">
+  City where the supplier is located. Defaults to `Caracas` when not provided. Example: `Valencia`.
+</ParamField>
+
+<ParamField path="Direccion" type="string">
+  Physical address of the supplier. Example: `Av. Libertador, Edificio Central, Piso 3`.
 </ParamField>
 
 ## Adding a Supplier
 
-Click **Agregar Proveedor** to open the creation modal. The fields **Nombre**, **RIF**, and **Teléfono** are required; **Contacto** and **Email** are optional. Click **Guardar** to submit:
+Click **Agregar Proveedor** to open the creation modal. The fields **Nombre**, **RIF**, and **Teléfono** are required; all other fields are optional. Click **Guardar** to submit:
 
 ```http
 POST /api/proveedores
@@ -45,7 +53,9 @@ Content-Type: application/json
   "rif": "J-12345678-0",
   "contacto": "Carlos López",
   "telefono": "0414-0000000",
-  "email": "ventas@lacentral.com"
+  "email": "ventas@lacentral.com",
+  "Ciudad": "Caracas",
+  "Direccion": "Av. Libertador, Edificio Central, Piso 3"
 }
 ```
 

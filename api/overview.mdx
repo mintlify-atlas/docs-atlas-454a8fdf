@@ -1,7 +1,7 @@
 ---
-title: "Restaurant Equis REST API Overview"
+title: "Restaurant Equis REST API — Complete Endpoint Reference"
 sidebarTitle: "Overview"
-description: "The Restaurant Equis API is a FastAPI-powered REST service exposing endpoints for orders, products, inventory, suppliers, and reports over JSON."
+description: "FastAPI REST service for Restaurant Equis — all endpoints, response shapes, error codes, and CORS config for orders, inventory, suppliers, and reports."
 ---
 
 The Restaurant Equis API is built with [FastAPI](https://fastapi.tiangolo.com/) and serves as the single backend for the entire restaurant management system — covering the POS cashier, kitchen display, inventory, supplier directory, and reporting dashboards. All endpoints live under the `/api/` path prefix, return JSON responses, and are automatically documented through Swagger UI at `/api/docs` and a raw OpenAPI 3.x spec at `/api/openapi.json`.
@@ -36,9 +36,9 @@ In production, the React SPA and the FastAPI backend are served from the same Li
 | `POST` | `/api/ordenes` | Create a new order |
 | `PUT` | `/api/ordenes/{num_ticket}` | Update an order's status |
 | `DELETE` | `/api/ordenes/{num_ticket}` | Cancel (delete) an order |
-| `GET` | `/api/productos` | List all menu products |
-| `GET` | `/api/platos` | Alias for `/api/productos` |
+| `GET` | `/api/platos` | List all menu dishes (canonical route) |
 | `POST` | `/api/platos` | Create a new dish |
+| `GET` | `/api/productos` | Alias for `/api/platos` — same data, compatible field names |
 | `GET` | `/api/inventario` | List all inventory items (insumos) |
 | `POST` | `/api/inventario` | Create a new inventory item |
 | `PUT` | `/api/inventario/{id}` | Update an inventory item by ID |
@@ -79,7 +79,9 @@ FastAPI auto-generates interactive documentation from the route definitions and 
 
 ## Response Format
 
-All responses are JSON. Successful responses return the resource or list of resources directly as a JSON object or array. The health check is the simplest example:
+All responses are JSON. Successful responses return the resource or list of resources directly as a JSON object or array. The health check endpoints are the simplest examples.
+
+`GET /api/` returns the versioned health response:
 
 ```bash
 curl http://localhost:5000/api/
@@ -93,8 +95,18 @@ curl http://localhost:5000/api/
 }
 ```
 
+`GET /` (root, without the `/api/` prefix) returns a slightly different response that includes the `db_integration` key instead of `version`:
+
+```json
+{
+  "status": "ok",
+  "servicio": "Restaurant Equis API",
+  "db_integration": "nelrondon/restaurant-bd-tdb"
+}
+```
+
 <Note>
-  The root path `GET /` also returns a health response, but it includes the `db_integration` key rather than `version`. Use `GET /api/` for the versioned health check.
+  Use `GET /api/` (with the `/api/` prefix) for the versioned health check. The root `GET /` endpoint exists for platform-level liveness probes and returns `db_integration` rather than `version`.
 </Note>
 
 ---
@@ -104,6 +116,8 @@ curl http://localhost:5000/api/
 The API registers a global exception handler that catches any unhandled Python exception and returns a structured `500` response. This makes it straightforward to trace backend errors from the frontend or from API logs.
 
 **500 — Unhandled server error**
+
+The handler in `backend/main.py` uses `traceback.format_exc().splitlines()` to produce a JSON-serialisable list of strings:
 
 ```json
 {
@@ -147,7 +161,7 @@ When a required field is missing or has the wrong type, FastAPI returns `422 Unp
 
 ## CORS
 
-Cross-Origin Resource Sharing is configured in `backend/main.py` using FastAPI's `CORSMiddleware`. The allowed origins are read from the `CORS_ORIGINS` environment variable at startup:
+Cross-Origin Resource Sharing is configured in `backend/main.py` using FastAPI's `CORSMiddleware`. The middleware is currently hardcoded to allow all origins (`"*"`), with the `CORS_ORIGINS` environment variable parsed but reserved for a future tighter configuration:
 
 ```python
 raw_origins = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://158.220.100.226,http://localhost:3000")
@@ -162,6 +176,6 @@ app.add_middleware(
 )
 ```
 
-<Tip>
-  In a production deployment, set `CORS_ORIGINS` to only the frontend's exact URL to prevent unauthorised browser origins from calling the API. See the [Authentication](/api/authentication) page for more deployment hardening guidance.
-</Tip>
+<Warning>
+  The `origins` list built from `CORS_ORIGINS` is computed but **not yet passed** to `allow_origins` — the middleware always uses `["*"]`. Changing the `CORS_ORIGINS` environment variable has no effect on the current build. To restrict browser origins, you must replace `allow_origins=["*"]` with `allow_origins=origins` directly in `backend/main.py`. See the [Authentication](/api/authentication) page for deployment hardening guidance.
+</Warning>
