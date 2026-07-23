@@ -1,0 +1,230 @@
+---
+title: "Reports API — KPIs and Order Analytics Endpoints"
+sidebarTitle: "Reports"
+description: "REST endpoints for reporting and analytics. GET /api/reportes/resumen returns 30-day KPIs; GET /api/reportes/pedidos returns a filterable order history."
+---
+
+The Reports API provides two analytical views of restaurant activity. The summary endpoint (`/api/reportes/resumen`) computes a fixed set of business KPIs by comparing the current 30-day window against the preceding 30-day window, giving management an at-a-glance performance snapshot. The orders report endpoint (`/api/reportes/pedidos`) offers a filterable, time-bounded view of the full order history, suitable for building data tables and export flows in the dashboard.
+
+<Note>
+  All time calculations are performed in UTC using `datetime.utcnow()`. Ensure your frontend converts timestamps to the appropriate local timezone for display.
+</Note>
+
+---
+
+## 30-Day KPI Summary
+
+<CodeGroup>
+```bash cURL
+curl -X GET https://your-api.com/api/reportes/resumen
+```
+</CodeGroup>
+
+Returns a single JSON object with five KPI fields covering the **current 30-day period** (today minus 30 days through now) compared against the **preceding 30-day period** (today minus 60 days through today minus 30 days). This comparison drives the percentage-change indicators shown on the management dashboard.
+
+### How Each Metric Is Computed
+
+| Metric | Computation |
+|---|---|
+| `total_pedidos` | `COUNT(pedido.num_ticket)` where `fecha_creacion >= now - 30 days` |
+| `ingresos_brutos` | `SUM(factura.total)` joined to orders in the current 30-day window |
+| `tiempo_promedio_seg` | Average elapsed seconds from `fecha_creacion` to `now` for all orders in state `listo` or `entregado` in the current 30-day window |
+| `pct_cambio_pedidos` | `(current_count - previous_count) / previous_count × 100`, rounded to 1 decimal. Returns `100.0` if previous count was 0 and current count is positive; `0.0` if both are 0 |
+| `pct_cambio_ingresos` | Same percentage formula applied to `ingresos_brutos` values |
+
+### Response
+
+<ResponseField name="total_pedidos" type="integer">
+  Total number of orders created in the current 30-day window.
+</ResponseField>
+
+<ResponseField name="ingresos_brutos" type="number">
+  Sum of all invoice totals (`factura.total`) linked to orders in the current 30-day window. Represents gross revenue including IVA.
+</ResponseField>
+
+<ResponseField name="tiempo_promedio_seg" type="number">
+  Average time in seconds from order creation to the current moment, calculated only over orders whose `estado_orden` is `listo` or `entregado` within the current 30-day window. Returns `0.0` if no qualifying orders exist.
+</ResponseField>
+
+<ResponseField name="pct_cambio_pedidos" type="number">
+  Percentage change in order count from the preceding 30-day period to the current 30-day period. Positive values indicate growth; negative values indicate a decline. Rounded to 1 decimal place.
+</ResponseField>
+
+<ResponseField name="pct_cambio_ingresos" type="number">
+  Percentage change in gross revenue from the preceding 30-day period to the current 30-day period. Rounded to 1 decimal place.
+</ResponseField>
+
+```json Example response
+{
+  "total_pedidos": 143,
+  "ingresos_brutos": 4821.60,
+  "tiempo_promedio_seg": 2134.5,
+  "pct_cambio_pedidos": 12.3,
+  "pct_cambio_ingresos": -4.7
+}
+```
+
+---
+
+## Filterable Order History
+
+<CodeGroup>
+```bash All orders (last 30 days, default)
+curl -X GET https://your-api.com/api/reportes/pedidos
+```
+
+```bash Filter by status
+curl -X GET "https://your-api.com/api/reportes/pedidos?estado=listo"
+```
+
+```bash Filter by period
+curl -X GET "https://your-api.com/api/reportes/pedidos?periodo=semana"
+```
+
+```bash Combine both filters
+curl -X GET "https://your-api.com/api/reportes/pedidos?estado=entregado&periodo=hoy"
+```
+</CodeGroup>
+
+Returns a list of orders within a configurable time window, optionally filtered by order status. Results are ordered by `num_ticket` descending (most recent first). Each element of the returned array is the same order object shape produced by `GET /api/ordenes` — including computed `subtotal`, `iva`, `total`, `Estatus_Orden`, and nested `items`.
+
+### Query Parameters
+
+<ParamField query="estado" type="string">
+  Filters results to orders matching the given status. Accepted values:
+
+  | Value | Meaning |
+  |---|---|
+  | `recibido` | Order received, not yet in preparation |
+  | `preparando` | Order currently being prepared in the kitchen |
+  | `listo` | Order ready for pickup or delivery |
+  | `entregado` | Order delivered to the customer |
+
+  The special value `Todos` (capital T) is treated the same as omitting the parameter — all statuses are returned. Values are normalised to lowercase before comparison.
+</ParamField>
+
+<ParamField query="periodo" type="string">
+  Restricts results to orders created within the selected time window. Accepted values:
+
+  | Value | Window |
+  |---|---|
+  | `hoy` | From midnight UTC today to the current moment |
+  | `semana` | From exactly 7 days ago (UTC) to the current moment |
+  | `mes` | From exactly 30 days ago (UTC) to the current moment |
+
+  Omitting this parameter defaults to the **last 30 days** (same as `mes`).
+</ParamField>
+
+### Response
+
+Returns an array of order objects. Each object has the same shape as the response from `GET /api/ordenes`:
+
+<ResponseField name="id_pedido" type="integer">
+  Alias for `num_ticket`.
+</ResponseField>
+
+<ResponseField name="num_ticket" type="integer">
+  Unique ticket number of the order.
+</ResponseField>
+
+<ResponseField name="hora_creacion" type="string (ISO 8601)">
+  UTC timestamp of order creation.
+</ResponseField>
+
+<ResponseField name="cliente_nombre" type="string">
+  Name of the customer who placed the order.
+</ResponseField>
+
+<ResponseField name="cliente_cedula" type="string">
+  Customer national ID.
+</ResponseField>
+
+<ResponseField name="cliente_telefono" type="string">
+  Customer phone number.
+</ResponseField>
+
+<ResponseField name="tipo" type="string">
+  Alias for `tipo_pedido`. One of `mesa`, `pickup`, `delivery`.
+</ResponseField>
+
+<ResponseField name="tipo_pedido" type="string">
+  Order fulfillment type.
+</ResponseField>
+
+<ResponseField name="mesa" type="integer | null">
+  Table number for dine-in orders; `null` otherwise.
+</ResponseField>
+
+<ResponseField name="id_mesa" type="integer | null">
+  Alias for `mesa`.
+</ResponseField>
+
+<ResponseField name="direccion" type="string | null">
+  Delivery address; `null` for non-delivery orders.
+</ResponseField>
+
+<ResponseField name="direccion_envio" type="string | null">
+  Alias for `direccion`.
+</ResponseField>
+
+<ResponseField name="items" type="array">
+  Line items in this order. Each element contains `id_producto`, `id_plato`, `nombre`, `cantidad`, `precio_unitario`, and `subtotal`.
+</ResponseField>
+
+<ResponseField name="subtotal" type="number">
+  Sum of all line-item subtotals before tax.
+</ResponseField>
+
+<ResponseField name="iva" type="number">
+  16% IVA computed as `subtotal × 0.16`.
+</ResponseField>
+
+<ResponseField name="total" type="number">
+  `subtotal + iva`.
+</ResponseField>
+
+<ResponseField name="Estatus_Orden" type="string">
+  Capitalized display label, e.g. `"Listo"`.
+</ResponseField>
+
+<ResponseField name="estado_orden" type="string">
+  Lowercase machine-readable status, e.g. `"listo"`.
+</ResponseField>
+
+```json Example response (single item)
+[
+  {
+    "id_pedido": 88,
+    "num_ticket": 88,
+    "hora_creacion": "2024-03-20T18:45:00",
+    "cliente_nombre": "María López",
+    "cliente_cedula": "V-12345678",
+    "cliente_telefono": "0414-1234567",
+    "tipo": "delivery",
+    "tipo_pedido": "delivery",
+    "mesa": null,
+    "id_mesa": null,
+    "direccion": "Av. Principal, Edificio Sol, Piso 3",
+    "direccion_envio": "Av. Principal, Edificio Sol, Piso 3",
+    "items": [
+      {
+        "id_producto": 3,
+        "id_plato": 3,
+        "nombre": "Pabellón Criollo",
+        "cantidad": 2,
+        "precio_unitario": 15.50,
+        "subtotal": 31.00
+      }
+    ],
+    "subtotal": 31.00,
+    "iva": 4.96,
+    "total": 35.96,
+    "Estatus_Orden": "Entregado",
+    "estado_orden": "entregado"
+  }
+]
+```
+
+<Tip>
+  Use the `periodo=hoy` filter on the kitchen display to show only orders placed today. Combine it with `estado=preparando` to give the kitchen a real-time queue of orders currently being cooked.
+</Tip>

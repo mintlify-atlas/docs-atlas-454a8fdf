@@ -1,0 +1,638 @@
+---
+title: "Data Models and Schemas for Restaurant Equis API"
+sidebarTitle: "Data Models"
+description: "Pydantic schemas and SQLAlchemy ORM models used by the Restaurant Equis API. Covers orders, products, inventory, suppliers, and reports data shapes."
+---
+
+Every request body sent to the Restaurant Equis API is validated by **Pydantic v2** before it reaches the database layer, and every JSON response is serialized through these same schemas. The SQLAlchemy ORM models map one-to-one with the PostgreSQL tables defined in the `public` schema (for restaurant operations) and the `Inventario` schema (for stock and supplier management). Familiarity with these shapes is essential whether you are building a new frontend widget, scripting bulk imports, or writing integration tests.
+
+---
+
+## Enums
+
+All enum values are stored as plain strings in PostgreSQL `ENUM` columns. Pydantic coerces input strings to the matching member at validation time, so casing must match exactly.
+
+<CodeGroup>
+
+```python EstadoMesaEnum
+class EstadoMesaEnum(str, enum.Enum):
+    disponible        = "disponible"
+    ocupada           = "ocupada"
+    reservada         = "reservada"
+    fuera_de_servicio = "fuera_de_servicio"
+```
+
+```python TipoPedidoEnum
+class TipoPedidoEnum(str, enum.Enum):
+    mesa     = "mesa"
+    pickup   = "pickup"
+    delivery = "delivery"
+```
+
+```python EstadoOrdenEnum
+class EstadoOrdenEnum(str, enum.Enum):
+    recibido   = "recibido"
+    preparando = "preparando"
+    listo      = "listo"
+    entregado  = "entregado"
+```
+
+```python CategoriaPlatoEnum
+class CategoriaPlatoEnum(str, enum.Enum):
+    entrada         = "entrada"
+    plato_principal = "plato_principal"
+    postre          = "postre"
+    bebida          = "bebida"
+    acompanante     = "acompañante"
+```
+
+```python EstadoPagoEnum
+class EstadoPagoEnum(str, enum.Enum):
+    pendiente = "pendiente"
+    pagado    = "pagado"
+    anulado   = "anulado"
+```
+
+</CodeGroup>
+
+<Note>
+  `CategoriaPlatoEnum.acompanante` is stored as the Unicode string `"acompañante"` (with ñ) in PostgreSQL. Ensure your HTTP client sends the string encoded as UTF-8.
+</Note>
+
+---
+
+## Order Models
+
+<Accordion title="PedidoIn — Create Order">
+  Sent as the JSON body when creating a new order via `POST /api/pedidos`.
+
+  <ResponseField name="tipo_pedido" type="TipoPedidoEnum" required>
+    Channel through which the order was placed. One of `mesa`, `pickup`, or `delivery`.
+  </ResponseField>
+
+  <ResponseField name="estado_orden" type="EstadoOrdenEnum">
+    Initial status of the order. Defaults to `recibido` when omitted.
+  </ResponseField>
+
+  <ResponseField name="id_mesa" type="integer">
+    Table number. Required when `tipo_pedido` is `mesa`; omit for pickup and delivery orders.
+  </ResponseField>
+
+  <ResponseField name="cedula_cliente" type="string" required>
+    National ID (cédula) of the customer placing the order. Used as the foreign key to the `cliente` table.
+  </ResponseField>
+
+  <ResponseField name="cliente_nombre" type="string">
+    Full name of the customer. Used only to auto-register the customer if no record with `cedula_cliente` exists yet.
+  </ResponseField>
+
+  <ResponseField name="cliente_telefono" type="string">
+    Phone number of the customer. Used only to auto-register the customer if no record with `cedula_cliente` exists yet.
+  </ResponseField>
+
+  <ResponseField name="direccion_envio" type="string">
+    Delivery address. Required when `tipo_pedido` is `delivery`.
+  </ResponseField>
+
+  <ResponseField name="detalles" type="DetallePedidoIn[]" required>
+    List of line items included in this order. Must contain at least one item.
+
+    <Expandable title="DetallePedidoIn fields">
+      <ResponseField name="id_plato" type="integer" required>
+        Primary key of the dish being ordered, referencing `public.plato.id_plato`.
+      </ResponseField>
+
+      <ResponseField name="cantidad" type="integer" required>
+        Number of units of this dish ordered.
+      </ResponseField>
+
+      <ResponseField name="subtotal" type="float" required>
+        Pre-calculated line subtotal (`precio × cantidad`). The API stores this value as provided; no server-side recalculation is performed.
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+
+  ```json Example PedidoIn body
+  {
+    "tipo_pedido": "delivery",
+    "cedula_cliente": "12345678",
+    "cliente_nombre": "Ana Torres",
+    "cliente_telefono": "0412-5550123",
+    "direccion_envio": "Av. Principal, Local 4, Caracas",
+    "detalles": [
+      { "id_plato": 3, "cantidad": 2, "subtotal": 19.98 },
+      { "id_plato": 7, "cantidad": 1, "subtotal": 4.50 }
+    ]
+  }
+  ```
+</Accordion>
+
+<Accordion title="PedidoOut — Order Response">
+  Returned by `GET /api/pedidos`, `GET /api/pedidos/{id}`, and on success from `POST /api/pedidos`.
+
+  <ResponseField name="num_ticket" type="integer">
+    Auto-generated primary key for the order.
+  </ResponseField>
+
+  <ResponseField name="tipo_pedido" type="TipoPedidoEnum">
+    Order channel: `mesa`, `pickup`, or `delivery`.
+  </ResponseField>
+
+  <ResponseField name="estado_orden" type="EstadoOrdenEnum">
+    Current lifecycle status of the order.
+  </ResponseField>
+
+  <ResponseField name="id_mesa" type="integer">
+    Table number. `null` for pickup and delivery orders.
+  </ResponseField>
+
+  <ResponseField name="cedula_cliente" type="string">
+    National ID of the customer who placed the order.
+  </ResponseField>
+
+  <ResponseField name="direccion_envio" type="string">
+    Delivery address. `null` for dine-in and pickup orders.
+  </ResponseField>
+
+  <ResponseField name="fecha_creacion" type="datetime">
+    UTC timestamp of when the order was created (ISO 8601 format).
+  </ResponseField>
+
+  <ResponseField name="cliente" type="ClienteOut">
+    Nested customer object. `null` if the customer record cannot be resolved.
+
+    <Expandable title="ClienteOut fields">
+      <ResponseField name="cedula_cliente" type="string">Customer national ID.</ResponseField>
+      <ResponseField name="nombre" type="string">Full name.</ResponseField>
+      <ResponseField name="telefono" type="string">Phone number.</ResponseField>
+      <ResponseField name="email" type="string">Email address. `null` if not provided.</ResponseField>
+      <ResponseField name="direccion_habitual" type="string">Usual delivery address. `null` if not provided.</ResponseField>
+    </Expandable>
+  </ResponseField>
+
+  <ResponseField name="detalles" type="DetallePedidoOut[]">
+    List of line items attached to this order. Defaults to an empty list.
+
+    <Expandable title="DetallePedidoOut fields">
+      <ResponseField name="num_ticket" type="integer">
+        Foreign key back to the parent order.
+      </ResponseField>
+
+      <ResponseField name="id_plato" type="integer">
+        Foreign key to the dish (`public.plato.id_plato`).
+      </ResponseField>
+
+      <ResponseField name="cantidad" type="integer">
+        Number of units ordered.
+      </ResponseField>
+
+      <ResponseField name="subtotal" type="float">
+        Line subtotal as stored.
+      </ResponseField>
+
+      <ResponseField name="plato" type="PlatoOut">
+        Nested dish object. `null` if the dish cannot be resolved.
+
+        <Expandable title="PlatoOut fields">
+          <ResponseField name="id_plato" type="integer">Dish primary key.</ResponseField>
+          <ResponseField name="nombre" type="string">Dish name.</ResponseField>
+          <ResponseField name="descripcion" type="string">Description text. `null` if not set.</ResponseField>
+          <ResponseField name="precio" type="float">Unit price.</ResponseField>
+          <ResponseField name="categoria" type="CategoriaPlatoEnum">Dish category.</ResponseField>
+        </Expandable>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+
+<Accordion title="FacturaOut — Invoice Response">
+  Returned when a `Factura` is generated for a completed order. A `Factura` has a one-to-one relationship with a `Pedido` via `num_ticket`.
+
+  <ResponseField name="num_factura" type="integer">
+    Auto-generated primary key for the invoice.
+  </ResponseField>
+
+  <ResponseField name="num_ticket" type="integer">
+    Foreign key to the originating order (`public.pedido.num_ticket`). Unique — one invoice per order.
+  </ResponseField>
+
+  <ResponseField name="fecha_emision" type="datetime">
+    UTC timestamp of invoice generation (ISO 8601 format).
+  </ResponseField>
+
+  <ResponseField name="subtotal" type="float">
+    Pre-tax order total.
+  </ResponseField>
+
+  <ResponseField name="impuesto" type="float">
+    Tax amount applied. Defaults to `0` if not specified at creation time.
+  </ResponseField>
+
+  <ResponseField name="total" type="float">
+    Final amount charged (`subtotal + impuesto`).
+  </ResponseField>
+
+  <ResponseField name="estado_pago" type="EstadoPagoEnum">
+    Payment status: `pendiente`, `pagado`, or `anulado`. Defaults to `pendiente`.
+  </ResponseField>
+
+  <ResponseField name="metodo_pago" type="string">
+    Payment method description (e.g., `"efectivo"`, `"tarjeta"`). `null` if not recorded.
+  </ResponseField>
+
+  ```json Example FacturaOut
+  {
+    "num_factura": 42,
+    "num_ticket": 17,
+    "fecha_emision": "2024-11-15T14:32:00Z",
+    "subtotal": 24.48,
+    "impuesto": 3.67,
+    "total": 28.15,
+    "estado_pago": "pagado",
+    "metodo_pago": "tarjeta"
+  }
+  ```
+</Accordion>
+
+---
+
+## Product Models
+
+<Accordion title="PlatoIn — Create/Update Dish">
+  Sent as the JSON body when creating a dish via `POST /api/productos`.
+
+  <ResponseField name="nombre" type="string" required>
+    Display name of the dish. Stored as up to 100 characters.
+  </ResponseField>
+
+  <ResponseField name="descripcion" type="string">
+    Free-text description of the dish. Optional; stored as up to 255 characters.
+  </ResponseField>
+
+  <ResponseField name="precio" type="float" required>
+    Unit price with up to two decimal places (maps to `NUMERIC(8,2)` in PostgreSQL).
+  </ResponseField>
+
+  <ResponseField name="categoria" type="CategoriaPlatoEnum" required>
+    Dish category. One of `entrada`, `plato_principal`, `postre`, `bebida`, or `acompañante`.
+  </ResponseField>
+</Accordion>
+
+<Accordion title="PlatoOut — Dish Response">
+  Returned by `GET /api/productos` and nested inside `DetallePedidoOut`.
+
+  <ResponseField name="id_plato" type="integer">
+    Auto-generated primary key.
+  </ResponseField>
+
+  <ResponseField name="nombre" type="string">
+    Dish name.
+  </ResponseField>
+
+  <ResponseField name="descripcion" type="string">
+    Description text. `null` if none was provided.
+  </ResponseField>
+
+  <ResponseField name="precio" type="float">
+    Unit price.
+  </ResponseField>
+
+  <ResponseField name="categoria" type="CategoriaPlatoEnum">
+    Dish category.
+  </ResponseField>
+</Accordion>
+
+---
+
+## Customer Model
+
+`ClienteIn` and `ClienteOut` share the same fields. The only distinction is that `ClienteOut` enables `from_attributes=True` for ORM serialization.
+
+<Accordion title="ClienteIn / ClienteOut — Customer">
+  <ResponseField name="cedula_cliente" type="string" required>
+    National ID number. Acts as the **primary key** in `public.cliente`. Stored as up to 20 characters.
+  </ResponseField>
+
+  <ResponseField name="nombre" type="string" required>
+    Full name of the customer. Stored as up to 100 characters.
+  </ResponseField>
+
+  <ResponseField name="telefono" type="string" required>
+    Contact phone number. Stored as up to 20 characters.
+  </ResponseField>
+
+  <ResponseField name="email" type="string">
+    Email address. Optional; stored as up to 100 characters.
+  </ResponseField>
+
+  <ResponseField name="direccion_habitual" type="string">
+    Usual delivery or home address. Optional; stored as up to 255 characters.
+  </ResponseField>
+
+  ```json Example ClienteIn body
+  {
+    "cedula_cliente": "12345678",
+    "nombre": "Ana Torres",
+    "telefono": "0412-5550123",
+    "email": "ana.torres@email.com",
+    "direccion_habitual": "Av. Principal, Local 4, Caracas"
+  }
+  ```
+</Accordion>
+
+---
+
+## Inventory Models
+
+<Tip>
+  Inventory tables live in the `Inventario` PostgreSQL schema, separate from the `public` schema used by restaurant operations. Field names follow PascalCase to mirror the original database conventions.
+</Tip>
+
+<Accordion title="InsumoIn — Create Inventory Item">
+  Sent as the JSON body when creating a new supply item via `POST /api/inventario`.
+
+  <ResponseField name="Nombre_Insumo" type="string" required>
+    Name of the supply item. Must be unique across all items; stored as up to 100 characters.
+  </ResponseField>
+
+  <ResponseField name="Unidad_Medida" type="string" required>
+    Unit of measurement (e.g., `"kg"`, `"litros"`, `"unidades"`). Stored as up to 20 characters.
+  </ResponseField>
+
+  <ResponseField name="Stock_Actual" type="float">
+    Current quantity on hand. Defaults to `0`. Maps to `NUMERIC(12,4)` in PostgreSQL.
+  </ResponseField>
+
+  <ResponseField name="Stock_Minimo" type="float">
+    Minimum acceptable stock level before restocking is required. Defaults to `0`.
+  </ResponseField>
+
+  <ResponseField name="Punto_Reorden" type="float">
+    Stock level at which a purchase order should be triggered. Defaults to `0`.
+  </ResponseField>
+
+  <ResponseField name="FK_IDCategoria" type="integer">
+    Foreign key to `Inventario.Categoria.ID_Categoria`. Optional; `null` if the item is uncategorized.
+  </ResponseField>
+</Accordion>
+
+<Accordion title="InsumoOut — Inventory Item Response">
+  Returned by `GET /api/inventario` and `POST /api/inventario`.
+
+  <ResponseField name="ID_Insumos" type="integer">
+    Auto-generated primary key (BigInteger in PostgreSQL).
+  </ResponseField>
+
+  <ResponseField name="Nombre_Insumo" type="string">
+    Name of the supply item.
+  </ResponseField>
+
+  <ResponseField name="Unidad_Medida" type="string">
+    Unit of measurement.
+  </ResponseField>
+
+  <ResponseField name="Stock_Actual" type="float">
+    Current stock level.
+  </ResponseField>
+
+  <ResponseField name="Stock_Minimo" type="float">
+    Minimum stock threshold.
+  </ResponseField>
+
+  <ResponseField name="Punto_Reorden" type="float">
+    Reorder trigger level.
+  </ResponseField>
+
+  <ResponseField name="FK_IDCategoria" type="integer">
+    Category ID. `null` if uncategorized.
+  </ResponseField>
+</Accordion>
+
+---
+
+## Supplier Models
+
+<Accordion title="ProveedorIn — Create Supplier">
+  All fields are required when registering a new supplier via `POST /api/proveedores`.
+
+  <ResponseField name="Nombre_Empresa" type="string" required>
+    Company name. Stored as up to 150 characters.
+  </ResponseField>
+
+  <ResponseField name="Identificacion_RIF" type="string" required>
+    Venezuelan tax identification number (RIF). Must be unique; stored as up to 30 characters. The underlying PostgreSQL column is named `Identificación_RIF` (with accent).
+  </ResponseField>
+
+  <ResponseField name="Ciudad" type="string" required>
+    City where the supplier operates. Stored as up to 100 characters.
+  </ResponseField>
+
+  <ResponseField name="Telefono_Empresa" type="string" required>
+    Company phone number. Stored as up to 30 characters.
+  </ResponseField>
+
+  <ResponseField name="Email_Empresa" type="string" required>
+    Company email address. Must be unique; stored as up to 100 characters.
+  </ResponseField>
+
+  <ResponseField name="Direccion" type="string" required>
+    Full business address. Stored as up to 255 characters.
+  </ResponseField>
+
+  <ResponseField name="Nombre_Encargado" type="string" required>
+    Name of the account contact or manager. Stored as up to 100 characters.
+  </ResponseField>
+
+  ```json Example ProveedorIn body
+  {
+    "Nombre_Empresa": "Distribuidora Central C.A.",
+    "Identificacion_RIF": "J-29876543-2",
+    "Ciudad": "Valencia",
+    "Telefono_Empresa": "0241-8887766",
+    "Email_Empresa": "ventas@districentral.com",
+    "Direccion": "Zona Industrial Norte, Galpón 12, Valencia",
+    "Nombre_Encargado": "Carlos Mendoza"
+  }
+  ```
+</Accordion>
+
+<Accordion title="ProveedorOut — Supplier Response">
+  Returned by `GET /api/proveedores`, `POST /api/proveedores`, and `PUT /api/proveedores/{id}`. Extends `ProveedorIn` with the auto-generated primary key.
+
+  <ResponseField name="ID_Proveedor" type="integer">
+    Auto-generated primary key (BigInteger in PostgreSQL).
+  </ResponseField>
+
+  <ResponseField name="Nombre_Empresa" type="string">Company name.</ResponseField>
+  <ResponseField name="Identificacion_RIF" type="string">Company RIF tax ID.</ResponseField>
+  <ResponseField name="Ciudad" type="string">Operating city.</ResponseField>
+  <ResponseField name="Telefono_Empresa" type="string">Company phone.</ResponseField>
+  <ResponseField name="Email_Empresa" type="string">Company email.</ResponseField>
+  <ResponseField name="Direccion" type="string">Business address.</ResponseField>
+  <ResponseField name="Nombre_Encargado" type="string">Contact person name.</ResponseField>
+</Accordion>
+
+---
+
+## Report Models
+
+<Accordion title="ResumenReporte — Dashboard Summary">
+  Returned by `GET /api/reportes/resumen`. Provides a period-over-period snapshot for the management dashboard.
+
+  <ResponseField name="total_pedidos" type="integer">
+    Total number of orders in the current reporting period.
+  </ResponseField>
+
+  <ResponseField name="ingresos_brutos" type="float">
+    Gross revenue (sum of all invoice totals) in the current period.
+  </ResponseField>
+
+  <ResponseField name="tiempo_promedio_seg" type="float">
+    Average order fulfillment time in seconds, measured from order creation to `entregado` status.
+  </ResponseField>
+
+  <ResponseField name="pct_cambio_pedidos" type="float">
+    Percentage change in total orders compared with the previous period. Positive values indicate growth.
+  </ResponseField>
+
+  <ResponseField name="pct_cambio_ingresos" type="float">
+    Percentage change in gross revenue compared with the previous period. Positive values indicate growth.
+  </ResponseField>
+
+  ```json Example ResumenReporte response
+  {
+    "total_pedidos": 143,
+    "ingresos_brutos": 4821.60,
+    "tiempo_promedio_seg": 1320.5,
+    "pct_cambio_pedidos": 12.4,
+    "pct_cambio_ingresos": 8.7
+  }
+  ```
+</Accordion>
+
+---
+
+## Database Tables (ORM)
+
+The SQLAlchemy models in `models.py` map to the following PostgreSQL tables. All columns marked **PK** are auto-incremented unless noted otherwise.
+
+### `public` schema — Restaurant Operations
+
+<Accordion title="public.mesa">
+
+| Field | Type | Constraints |
+|---|---|---|
+| `id_mesa` | `INTEGER` | PK, auto-increment, indexed |
+| `capacidad` | `INTEGER` | NOT NULL |
+| `estado` | `EstadoMesaEnum` | NOT NULL, default `disponible` |
+| `ubicacion` | `VARCHAR(100)` | nullable |
+
+</Accordion>
+
+<Accordion title="public.plato">
+
+| Field | Type | Constraints |
+|---|---|---|
+| `id_plato` | `INTEGER` | PK, auto-increment, indexed |
+| `nombre` | `VARCHAR(100)` | NOT NULL |
+| `descripcion` | `VARCHAR(255)` | nullable |
+| `precio` | `NUMERIC(8,2)` | NOT NULL |
+| `categoria` | `CategoriaPlatoEnum` | NOT NULL |
+
+</Accordion>
+
+<Accordion title="public.cliente">
+
+| Field | Type | Constraints |
+|---|---|---|
+| `cedula_cliente` | `VARCHAR(20)` | PK (natural key), indexed |
+| `nombre` | `VARCHAR(100)` | NOT NULL |
+| `telefono` | `VARCHAR(20)` | NOT NULL |
+| `email` | `VARCHAR(100)` | nullable |
+| `direccion_habitual` | `VARCHAR(255)` | nullable |
+
+</Accordion>
+
+<Accordion title="public.pedido">
+
+| Field | Type | Constraints |
+|---|---|---|
+| `num_ticket` | `INTEGER` | PK, auto-increment, indexed |
+| `tipo_pedido` | `TipoPedidoEnum` | NOT NULL |
+| `estado_orden` | `EstadoOrdenEnum` | NOT NULL, default `recibido` |
+| `id_mesa` | `INTEGER` | FK → `public.mesa.id_mesa`, nullable |
+| `cedula_cliente` | `VARCHAR(20)` | FK → `public.cliente.cedula_cliente`, NOT NULL |
+| `direccion_envio` | `VARCHAR(255)` | nullable |
+| `fecha_creacion` | `TIMESTAMP` | NOT NULL, default `utcnow` |
+
+</Accordion>
+
+<Accordion title="public.detalle_pedido">
+
+| Field | Type | Constraints |
+|---|---|---|
+| `num_ticket` | `INTEGER` | PK + FK → `public.pedido.num_ticket` |
+| `id_plato` | `INTEGER` | PK + FK → `public.plato.id_plato` |
+| `cantidad` | `INTEGER` | NOT NULL |
+| `subtotal` | `NUMERIC(8,2)` | NOT NULL |
+
+<Note>
+  `detalle_pedido` uses a **composite primary key** of `(num_ticket, id_plato)`. Rows are cascade-deleted when the parent `pedido` is removed.
+</Note>
+
+</Accordion>
+
+<Accordion title="public.factura">
+
+| Field | Type | Constraints |
+|---|---|---|
+| `num_factura` | `INTEGER` | PK, auto-increment, indexed |
+| `num_ticket` | `INTEGER` | FK → `public.pedido.num_ticket`, UNIQUE, NOT NULL |
+| `fecha_emision` | `TIMESTAMP` | NOT NULL, default `utcnow` |
+| `subtotal` | `NUMERIC(8,2)` | NOT NULL |
+| `impuesto` | `NUMERIC(8,2)` | NOT NULL, default `0` |
+| `total` | `NUMERIC(8,2)` | NOT NULL |
+| `estado_pago` | `EstadoPagoEnum` | NOT NULL, default `pendiente` |
+| `metodo_pago` | `VARCHAR(30)` | nullable |
+
+</Accordion>
+
+### `Inventario` schema — Stock Management
+
+<Accordion title="Inventario.Categoria">
+
+| Field | Type | Constraints |
+|---|---|---|
+| `ID_Categoria` | `BIGINT` | PK, auto-increment |
+| `Nombre_Categoria` | `VARCHAR(100)` | UNIQUE, NOT NULL |
+
+</Accordion>
+
+<Accordion title="Inventario.Insumos">
+
+| Field | Type | Constraints |
+|---|---|---|
+| `ID_Insumos` | `BIGINT` | PK, auto-increment |
+| `Nombre_Insumo` | `VARCHAR(100)` | UNIQUE, NOT NULL |
+| `Unidad_Medida` | `VARCHAR(20)` | NOT NULL |
+| `Stock_Actual` | `NUMERIC(12,4)` | NOT NULL, default `0` |
+| `Stock_Minimo` | `NUMERIC(12,4)` | NOT NULL, default `0` |
+| `Punto_Reorden` | `NUMERIC(12,4)` | NOT NULL, default `0` |
+| `FK_IDCategoria` | `BIGINT` | FK → `Inventario.Categoria.ID_Categoria`, nullable |
+
+</Accordion>
+
+<Accordion title="Inventario.Proveedores">
+
+| Field | Type | Constraints |
+|---|---|---|
+| `ID_Proveedor` | `BIGINT` | PK, auto-increment |
+| `Nombre_Empresa` | `VARCHAR(150)` | NOT NULL |
+| `Identificacion_RIF` | `VARCHAR(30)` | UNIQUE, NOT NULL |
+| `Ciudad` | `VARCHAR(100)` | NOT NULL |
+| `Telefono_Empresa` | `VARCHAR(30)` | NOT NULL |
+| `Email_Empresa` | `VARCHAR(100)` | UNIQUE, NOT NULL |
+| `Direccion` | `VARCHAR(255)` | NOT NULL |
+| `Nombre_Encargado` | `VARCHAR(100)` | NOT NULL |
+
+</Accordion>

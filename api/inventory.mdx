@@ -1,0 +1,230 @@
+---
+title: "Inventory API — Stock Management Endpoints"
+sidebarTitle: "Inventory"
+description: "REST endpoints for managing restaurant inventory items. List stock levels, create new items, update quantities, and delete items. Base path: /api/inventario."
+---
+
+The Inventory API manages the `Inventario.Insumos` table — the raw supply items (insumos) that the kitchen tracks for stock control. Each insumo records a current stock level (`Stock_Actual`), a minimum threshold (`Stock_Minimo`), and a reorder point (`Punto_Reorden`) used to trigger procurement alerts. The API is available under `/api/inventario`.
+
+<Note>
+  Every response object includes **dual field names** for each attribute: a short camelCase alias (e.g. `nombre`, `stock`, `unidad`) and the original PascalCase database column name (e.g. `Nombre_Insumo`, `Stock_Actual`, `Unidad_Medida`). Both names refer to the same value. The aliases exist for frontend compatibility with code that predates the current schema. You may use either form when building request bodies — the API accepts both.
+</Note>
+
+---
+
+## List All Inventory Items
+
+<CodeGroup>
+```bash cURL
+curl -X GET https://your-api.com/api/inventario
+```
+</CodeGroup>
+
+Returns all inventory items ordered alphabetically by `Nombre_Insumo`. No pagination or filtering is applied.
+
+### Response
+
+Returns an array of insumo objects:
+
+<ResponseField name="id_inventario" type="integer">
+  Alias for `ID_Insumos`. The auto-incremented primary key used in path parameters for update and delete operations.
+</ResponseField>
+
+<ResponseField name="ID_Insumos" type="integer">
+  Primary key of the insumo record in the `Inventario.Insumos` table.
+</ResponseField>
+
+<ResponseField name="nombre" type="string">
+  Alias for `Nombre_Insumo`. Human-readable name of the supply item, e.g. `"Harina de Trigo"`.
+</ResponseField>
+
+<ResponseField name="Nombre_Insumo" type="string">
+  Full name of the insumo as stored in the database. Unique across all insumos.
+</ResponseField>
+
+<ResponseField name="stock" type="number">
+  Alias for `Stock_Actual`. Current quantity in stock as a floating-point number.
+</ResponseField>
+
+<ResponseField name="Stock_Actual" type="number">
+  Current stock level. Stored as `NUMERIC(12, 4)`.
+</ResponseField>
+
+<ResponseField name="unidad" type="string">
+  Alias for `Unidad_Medida`. Unit of measurement, e.g. `"Kg"`, `"L"`, `"Unidades"`.
+</ResponseField>
+
+<ResponseField name="Unidad_Medida" type="string">
+  Unit of measurement for this insumo.
+</ResponseField>
+
+<ResponseField name="precio_costo" type="number">
+  Always `0.0` in the current implementation. Reserved for future cost-tracking features.
+</ResponseField>
+
+<ResponseField name="stock_minimo" type="number">
+  Alias for `Stock_Minimo`. The minimum acceptable stock level before a restock warning is triggered.
+</ResponseField>
+
+<ResponseField name="Stock_Minimo" type="number">
+  Minimum stock threshold. Stored as `NUMERIC(12, 4)`.
+</ResponseField>
+
+<ResponseField name="Punto_Reorden" type="number">
+  The stock level at which a new purchase order should be placed. If not explicitly provided on creation, defaults to `Stock_Minimo × 1.5`. Stored as `NUMERIC(12, 4)`.
+</ResponseField>
+
+---
+
+## Create Inventory Item
+
+<CodeGroup>
+```bash Using alias names
+curl -X POST https://your-api.com/api/inventario \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nombre": "Aceite de Girasol",
+    "unidad": "L",
+    "stock": 50.0,
+    "stock_minimo": 10.0,
+    "Punto_Reorden": 20.0
+  }'
+```
+
+```bash Using PascalCase column names
+curl -X POST https://your-api.com/api/inventario \
+  -H "Content-Type: application/json" \
+  -d '{
+    "Nombre_Insumo": "Aceite de Girasol",
+    "Unidad_Medida": "L",
+    "Stock_Actual": 50.0,
+    "Stock_Minimo": 10.0,
+    "Punto_Reorden": 20.0
+  }'
+```
+</CodeGroup>
+
+Creates a new inventory item. Returns `201 Created` with the full insumo object. If `Punto_Reorden` is not provided, it is automatically set to `Stock_Minimo × 1.5`.
+
+### Request Body
+
+<ParamField body="nombre" type="string">
+  Name of the supply item. Alias: `Nombre_Insumo`. Defaults to `"Insumo Nuevo"` if omitted. Must be unique across all insumos.
+</ParamField>
+
+<ParamField body="unidad" type="string">
+  Unit of measurement. Alias: `Unidad_Medida`. Defaults to `"Kg"` if omitted. Examples: `"Kg"`, `"L"`, `"Unidades"`, `"g"`.
+</ParamField>
+
+<ParamField body="stock" type="number">
+  Starting stock quantity. Alias: `Stock_Actual`. Defaults to `0` if omitted.
+</ParamField>
+
+<ParamField body="stock_minimo" type="number">
+  Minimum stock threshold below which a restock is needed. Alias: `Stock_Minimo`. Defaults to `0` if omitted.
+</ParamField>
+
+<ParamField body="Punto_Reorden" type="number">
+  Stock level at which a purchase order should be initiated. If omitted, automatically computed as `stock_minimo × 1.5`.
+</ParamField>
+
+### Response
+
+Returns `201 Created` with the full insumo object (same shape as the list response).
+
+```json Example 201 response
+{
+  "id_inventario": 7,
+  "ID_Insumos": 7,
+  "nombre": "Aceite de Girasol",
+  "Nombre_Insumo": "Aceite de Girasol",
+  "stock": 50.0,
+  "Stock_Actual": 50.0,
+  "unidad": "L",
+  "Unidad_Medida": "L",
+  "precio_costo": 0.0,
+  "stock_minimo": 10.0,
+  "Stock_Minimo": 10.0,
+  "Punto_Reorden": 20.0
+}
+```
+
+---
+
+## Update Inventory Item
+
+<CodeGroup>
+```bash Update stock level
+curl -X PUT https://your-api.com/api/inventario/7 \
+  -H "Content-Type: application/json" \
+  -d '{ "stock": 75.5 }'
+```
+
+```bash Update multiple fields
+curl -X PUT https://your-api.com/api/inventario/7 \
+  -H "Content-Type: application/json" \
+  -d '{
+    "stock": 75.5,
+    "stock_minimo": 15.0,
+    "unidad": "L"
+  }'
+```
+</CodeGroup>
+
+Partially updates an existing inventory item. Only the fields provided in the request body are changed; all other fields remain unchanged. Returns the updated insumo object on success. Raises `404` if no item with the given ID exists.
+
+### Path Parameters
+
+<ParamField path="id_inventario" type="integer" required>
+  The `ID_Insumos` / `id_inventario` of the item to update.
+</ParamField>
+
+### Request Body
+
+All fields are optional. Include only the fields you want to change. Both alias and PascalCase names are accepted for each field.
+
+<ParamField body="nombre" type="string">
+  New name for the item. Alias: `Nombre_Insumo`.
+</ParamField>
+
+<ParamField body="stock" type="number">
+  Updated current stock level. Alias: `Stock_Actual`.
+</ParamField>
+
+<ParamField body="unidad" type="string">
+  Updated unit of measurement. Alias: `Unidad_Medida`.
+</ParamField>
+
+<ParamField body="stock_minimo" type="number">
+  Updated minimum stock threshold. Alias: `Stock_Minimo`.
+</ParamField>
+
+### Response
+
+Returns the updated insumo object (same shape as the list response).
+
+---
+
+## Delete Inventory Item
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE https://your-api.com/api/inventario/7
+```
+</CodeGroup>
+
+Permanently removes an inventory item from the database. Returns `204 No Content` on success. Raises `404` if no item with the given ID exists.
+
+### Path Parameters
+
+<ParamField path="id_inventario" type="integer" required>
+  The `ID_Insumos` / `id_inventario` of the item to delete.
+</ParamField>
+
+### Response
+
+Returns `204 No Content` with an empty body on success.
+
+<Warning>
+  Deletion is permanent and cannot be undone. Ensure you have confirmed the correct `id_inventario` before issuing this request.
+</Warning>

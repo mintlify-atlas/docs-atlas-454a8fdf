@@ -1,0 +1,115 @@
+---
+title: "Inventory Management for Restaurant Equis"
+sidebarTitle: "Inventory"
+description: "Track ingredient stock levels, set minimum thresholds and reorder points, and get visual alerts when items fall below their minimum stock level."
+---
+
+The Inventory module gives the warehouse and kitchen teams a single place to track every ingredient and supply item used in Restaurant Equis. It loads current stock levels from the database, highlights items that have fallen to or below their minimum threshold in red, and provides full create / edit / delete controls through a modal form. A live badge in the page header shows the count of low-stock items at a glance.
+
+## Inventory Items
+
+All items are fetched on mount via `GET /api/inventario`. The table columns map to the following fields in the `Inventario.Insumos` PostgreSQL table:
+
+<ParamField path="nombre" type="string" required>
+  Human-readable name of the ingredient or supply item (maps to `Nombre_Insumo` in the database schema). Example: `Carne de res`.
+</ParamField>
+
+<ParamField path="stock" type="number" required>
+  Current quantity on hand (maps to `Stock_Actual`). Compared against `stock_minimo` to determine alert status.
+</ParamField>
+
+<ParamField path="unidad" type="string" required>
+  Unit of measure (maps to `Unidad_Medida`). Accepted values: `kg`, `g`, `L`, `mL`, `unidad`, `paquete`, `caja`, `bolsa`, `litro`.
+</ParamField>
+
+<ParamField path="precio_costo" type="number">
+  Unit cost price in USD. Used for cost reporting purposes.
+</ParamField>
+
+<ParamField path="stock_minimo" type="number">
+  Minimum acceptable stock level (maps to `Stock_Minimo`). When `stock ≤ stock_minimo`, the item is flagged as low-stock.
+</ParamField>
+
+## Stock Alerts
+
+The system evaluates each item using the condition:
+
+```
+stock <= stock_minimo
+```
+
+When that condition is true, the item row is highlighted with a red background tint and the status column shows a **Stock Bajo** badge (with a warning triangle icon). Items within their acceptable range show a green **✓ OK** badge. The stock quantity itself is also rendered in red when low, making it instantly visible when scanning the table.
+
+A header-level counter (e.g. **3 ítems con stock bajo**) is displayed above the table whenever at least one item is in alert state.
+
+## Adding Items
+
+Click **Agregar Ítem** to open the creation modal. Fill in the required fields and click **Guardar**. The frontend sends:
+
+```http
+POST /api/inventario
+Content-Type: application/json
+```
+
+```json
+{
+  "nombre": "Carne de res",
+  "stock": 50,
+  "unidad": "kg",
+  "precio_costo": 8.50,
+  "stock_minimo": 10
+}
+```
+
+On success the API returns the created item (including the assigned `id_inventario`) and the row is appended to the table without a full page reload.
+
+## Editing Items
+
+Click the **pencil icon** on any row to open the edit modal pre-populated with that item's current values. Modify any field and click **Guardar**. The frontend calls:
+
+```http
+PUT /api/inventario/{id_inventario}
+Content-Type: application/json
+```
+
+```json
+{
+  "nombre": "Carne de res",
+  "stock": 35,
+  "unidad": "kg",
+  "precio_costo": 9.00,
+  "stock_minimo": 10
+}
+```
+
+The updated row replaces the old one in the table immediately upon a successful response.
+
+## Deleting Items
+
+Click the **trash icon** on any row. A browser confirmation dialog asks:
+
+```
+¿Eliminar este ítem del inventario? Esta acción no se puede deshacer.
+```
+
+If confirmed, the frontend calls:
+
+```http
+DELETE /api/inventario/{id_inventario}
+```
+
+The row is removed from the table on success.
+
+## Database Schema
+
+Inventory items are stored in the **`Inventario.Insumos`** table inside a PostgreSQL schema named `Inventario`. The canonical column names used by the database differ from the simplified field names used by the frontend API adapter:
+
+| API field | Database column |
+|---|---|
+| `id_inventario` | `ID_Insumos` |
+| `nombre` | `Nombre_Insumo` |
+| `stock` | `Stock_Actual` |
+| `unidad` | `Unidad_Medida` |
+| `stock_minimo` | `Stock_Minimo` |
+
+The frontend API layer (`src/api/index.ts`) normalises both naming conventions so that the UI works regardless of which form the backend returns.

@@ -1,0 +1,180 @@
+---
+title: "Products API — Menu Catalog Endpoints"
+sidebarTitle: "Products"
+description: "REST endpoints for the Restaurant Equis menu catalog. List all dishes with category filtering, or create new dishes. Available at /api/productos and /api/platos."
+---
+
+The Products API exposes the Restaurant Equis menu catalog — every dish that can be ordered by a customer. Dishes (called *platos* internally) belong to one of five categories and carry a name, optional description, and a unit price. Two router prefixes cover the same catalog: `/api/productos` (legacy-compatible, returns `dict` responses) and `/api/platos` (returns Pydantic-validated `PlatoOut` responses). `POST` for creating new dishes is only available under `/api/platos`.
+
+<Note>
+  `GET /api/productos` and `GET /api/platos` execute the same query and return the same JSON shape. The difference is that `/api/platos` uses Pydantic's `response_model=List[PlatoOut]` for strict validation, while `/api/productos` uses `response_model=List[dict]` for broader frontend compatibility.
+</Note>
+
+---
+
+## List All Dishes
+
+<CodeGroup>
+```bash GET all dishes
+curl -X GET https://your-api.com/api/productos
+```
+
+```bash GET all dishes (typed endpoint)
+curl -X GET https://your-api.com/api/platos
+```
+
+```bash Filter by category
+curl -X GET "https://your-api.com/api/productos?categoria=plato_principal"
+```
+</CodeGroup>
+
+Returns every dish in the menu catalog. Apply the optional `?categoria=` query parameter to narrow results to a single category. Both `/api/productos` and `/api/platos` support this parameter.
+
+### Query Parameters
+
+<ParamField query="categoria" type="string">
+  Filters the response to dishes belonging to a specific category. Accepted values:
+
+  | Value | Description |
+  |---|---|
+  | `entrada` | Starters and appetisers |
+  | `plato_principal` | Main courses |
+  | `postre` | Desserts |
+  | `bebida` | Beverages |
+  | `acompañante` | Side dishes |
+
+  Omit this parameter to return dishes from all categories.
+</ParamField>
+
+### Response
+
+Returns an array of dish objects. Fields present under both `/api/productos` and `/api/platos`:
+
+<ResponseField name="id_producto" type="integer">
+  Alias for `id_plato`. Included for legacy frontend compatibility.
+</ResponseField>
+
+<ResponseField name="id_plato" type="integer">
+  Auto-incremented primary key of the dish record.
+</ResponseField>
+
+<ResponseField name="nombre" type="string">
+  Display name of the dish, e.g. `"Pabellón Criollo"`.
+</ResponseField>
+
+<ResponseField name="descripcion" type="string">
+  Optional description of the dish. Returns an empty string `""` when not set (on the `/api/productos` endpoint) or `null` (on `/api/platos` via `PlatoOut`).
+</ResponseField>
+
+<ResponseField name="precio" type="number">
+  Unit price of the dish as a floating-point number, e.g. `12.50`.
+</ResponseField>
+
+<ResponseField name="categoria" type="string">
+  Category the dish belongs to. One of `entrada`, `plato_principal`, `postre`, `bebida`, `acompañante`.
+</ResponseField>
+
+<ResponseField name="disponible" type="boolean">
+  Always `true` in the current implementation. Reserved for future availability toggles.
+</ResponseField>
+
+---
+
+## List All Dishes (Typed)
+
+`GET /api/platos` is an identical query to `GET /api/productos` but responses are validated against the `PlatoOut` Pydantic schema. The response shape is the same; use this endpoint when you want stricter server-side type guarantees.
+
+<CodeGroup>
+```bash cURL
+curl -X GET https://your-api.com/api/platos
+```
+
+```bash With category filter
+curl -X GET "https://your-api.com/api/platos?categoria=bebida"
+```
+</CodeGroup>
+
+<Tip>
+  When building order creation forms, fetch the catalog from this endpoint and use the returned `id_plato` values as the `id_plato` field in your `POST /api/ordenes` items array.
+</Tip>
+
+---
+
+## Create a Dish
+
+<CodeGroup>
+```bash Create a main course
+curl -X POST https://your-api.com/api/platos \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nombre": "Pabellón Criollo",
+    "descripcion": "Arroz blanco, caraotas negras, carne mechada y tajadas",
+    "precio": 15.50,
+    "categoria": "plato_principal"
+  }'
+```
+
+```bash Create a beverage (no description)
+curl -X POST https://your-api.com/api/platos \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nombre": "Papelón con Limón",
+    "precio": 3.75,
+    "categoria": "bebida"
+  }'
+```
+</CodeGroup>
+
+Registers a new dish in the menu catalog. Returns `201 Created` with the full `PlatoOut` object, including the auto-generated `id_plato`.
+
+### Request Body
+
+<ParamField body="nombre" type="string" required>
+  Display name of the dish. Maximum 100 characters (enforced at the database level).
+</ParamField>
+
+<ParamField body="descripcion" type="string">
+  Optional human-readable description of the dish. Maximum 255 characters. Omit or pass `null` to leave blank.
+</ParamField>
+
+<ParamField body="precio" type="number" required>
+  Unit price for the dish. Must be a positive number with up to 2 decimal places, e.g. `12.50`.
+</ParamField>
+
+<ParamField body="categoria" type="string" required>
+  Category to assign the dish to. Must be one of the accepted enum values: `entrada`, `plato_principal`, `postre`, `bebida`, `acompañante`.
+</ParamField>
+
+### Response
+
+Returns `201 Created` with a `PlatoOut` object:
+
+<ResponseField name="id_plato" type="integer">
+  Auto-generated primary key assigned to the new dish.
+</ResponseField>
+
+<ResponseField name="nombre" type="string">
+  Name of the dish as stored.
+</ResponseField>
+
+<ResponseField name="descripcion" type="string | null">
+  Description of the dish, or `null` if not provided.
+</ResponseField>
+
+<ResponseField name="precio" type="number">
+  Unit price of the dish.
+</ResponseField>
+
+<ResponseField name="categoria" type="string">
+  Category the dish was assigned to.
+</ResponseField>
+
+```json Example 201 response
+{
+  "id_plato": 14,
+  "nombre": "Pabellón Criollo",
+  "descripcion": "Arroz blanco, caraotas negras, carne mechada y tajadas",
+  "precio": 15.50,
+  "categoria": "plato_principal"
+}
+```

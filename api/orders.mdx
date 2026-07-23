@@ -1,0 +1,314 @@
+---
+title: "Orders API — REST Endpoints for Restaurant Equis"
+sidebarTitle: "Orders"
+description: "REST endpoints for managing restaurant orders. Create, list, update status, and cancel orders. Endpoints available at /api/ordenes and /api/pedidos."
+---
+
+The Orders API is the core transaction layer of Restaurant Equis. Every order lifecycle — from the moment a customer places a request to the moment it is delivered — flows through these endpoints. Each order automatically creates an associated `factura` (invoice) with a 16% IVA tax computation. All endpoints are available under both `/api/ordenes` and `/api/pedidos`; the two prefixes are fully equivalent aliases registered in the FastAPI router.
+
+<Note>
+  All endpoints described below are mirrored verbatim at `/api/pedidos/*`. For example, `POST /api/ordenes` and `POST /api/pedidos` behave identically. Use whichever prefix fits your client naming conventions.
+</Note>
+
+---
+
+## List All Orders
+
+<CodeGroup>
+```bash GET all orders
+curl -X GET https://your-api.com/api/ordenes
+```
+
+```bash GET active orders only
+curl -X GET "https://your-api.com/api/ordenes?estatus=activo"
+```
+</CodeGroup>
+
+Returns all orders sorted by `num_ticket` descending (most recent first). Pass `?estatus=activo` to restrict results to orders in `recibido` or `preparando` states — useful for the kitchen dashboard view.
+
+### Query Parameters
+
+<ParamField query="estatus" type="string">
+  When set to `activo`, filters results to orders whose `estado_orden` is either `recibido` or `preparando`. Any other value (or omitting the parameter) returns all orders regardless of status.
+</ParamField>
+
+### Response
+
+Returns an array of order objects. Each object contains the following fields:
+
+<ResponseField name="id_pedido" type="integer">
+  Alias for `num_ticket`. Included for frontend compatibility.
+</ResponseField>
+
+<ResponseField name="num_ticket" type="integer">
+  The auto-incremented primary key and unique identifier for this order.
+</ResponseField>
+
+<ResponseField name="hora_creacion" type="string (ISO 8601)">
+  UTC timestamp of when the order was created, e.g. `"2024-03-15T14:32:00"`.
+</ResponseField>
+
+<ResponseField name="cliente_nombre" type="string">
+  Full name of the customer. Defaults to `"Cliente General"` if the customer record is unavailable.
+</ResponseField>
+
+<ResponseField name="cliente_cedula" type="string">
+  National ID of the customer, e.g. `"V-12345678"`.
+</ResponseField>
+
+<ResponseField name="cliente_telefono" type="string">
+  Customer's phone number.
+</ResponseField>
+
+<ResponseField name="tipo" type="string">
+  Alias for `tipo_pedido`. One of `mesa`, `pickup`, or `delivery`.
+</ResponseField>
+
+<ResponseField name="tipo_pedido" type="string">
+  Order fulfillment type. One of `mesa`, `pickup`, or `delivery`.
+</ResponseField>
+
+<ResponseField name="mesa" type="integer | null">
+  Alias for `id_mesa`. Table number for dine-in orders; `null` otherwise.
+</ResponseField>
+
+<ResponseField name="id_mesa" type="integer | null">
+  Table number for `mesa`-type orders; `null` for pickup/delivery.
+</ResponseField>
+
+<ResponseField name="direccion" type="string | null">
+  Alias for `direccion_envio`. Delivery address; `null` for non-delivery orders.
+</ResponseField>
+
+<ResponseField name="direccion_envio" type="string | null">
+  Delivery address used when `tipo_pedido` is `delivery`; `null` otherwise.
+</ResponseField>
+
+<ResponseField name="items" type="array">
+  Line items belonging to this order.
+  <Expandable title="Item object fields">
+    <ResponseField name="id_producto" type="integer">
+      Alias for `id_plato`. Dish identifier.
+    </ResponseField>
+    <ResponseField name="id_plato" type="integer">
+      Primary key of the `plato` (dish) record.
+    </ResponseField>
+    <ResponseField name="nombre" type="string">
+      Dish name at time of order.
+    </ResponseField>
+    <ResponseField name="cantidad" type="integer">
+      Number of units ordered.
+    </ResponseField>
+    <ResponseField name="precio_unitario" type="number">
+      Unit price at time of order.
+    </ResponseField>
+    <ResponseField name="subtotal" type="number">
+      `precio_unitario × cantidad` for this line item.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="subtotal" type="number">
+  Sum of all line-item subtotals before tax.
+</ResponseField>
+
+<ResponseField name="iva" type="number">
+  Value-added tax computed as `subtotal × 0.16` (16%), rounded to 2 decimal places.
+</ResponseField>
+
+<ResponseField name="total" type="number">
+  Final amount due: `subtotal + iva`, rounded to 2 decimal places.
+</ResponseField>
+
+<ResponseField name="Estatus_Orden" type="string">
+  Capitalized display label for the order status, e.g. `"Recibido"`, `"Preparando"`, `"Listo"`, `"Entregado"`.
+</ResponseField>
+
+<ResponseField name="estado_orden" type="string">
+  Lowercase machine-readable status. One of `recibido`, `preparando`, `listo`, `entregado`.
+</ResponseField>
+
+---
+
+## Get Single Order
+
+<CodeGroup>
+```bash cURL
+curl -X GET https://your-api.com/api/ordenes/42
+```
+</CodeGroup>
+
+Retrieves a single order by its ticket number. Returns the same object shape as the list endpoint. Raises `404` if no order with that `num_ticket` exists.
+
+### Path Parameters
+
+<ParamField path="num_ticket" type="integer" required>
+  The unique ticket number of the order to retrieve.
+</ParamField>
+
+---
+
+## Create Order
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://your-api.com/api/ordenes \
+  -H "Content-Type: application/json" \
+  -d '{
+    "cedula_cliente": "V-12345678",
+    "cliente_nombre": "María López",
+    "cliente_telefono": "0414-1234567",
+    "tipo_pedido": "delivery",
+    "id_mesa": null,
+    "direccion_envio": "Av. Principal, Edificio Sol, Piso 3",
+    "items": [
+      { "id_plato": 3, "cantidad": 2 },
+      { "id_plato": 7, "cantidad": 1 }
+    ]
+  }'
+```
+
+```bash Dine-in (mesa) example
+curl -X POST https://your-api.com/api/ordenes \
+  -H "Content-Type: application/json" \
+  -d '{
+    "cedula_cliente": "V-98765432",
+    "cliente_nombre": "Carlos Pérez",
+    "cliente_telefono": "0212-5550000",
+    "tipo_pedido": "mesa",
+    "id_mesa": 5,
+    "items": [
+      { "id_plato": 1, "cantidad": 1 },
+      { "id_plato": 9, "cantidad": 3 }
+    ]
+  }'
+```
+</CodeGroup>
+
+Creates a new order, auto-registers the customer if their `cedula_cliente` is not yet in the database, creates the `detalle_pedido` (line items), and generates a linked `factura` with computed `subtotal`, `impuesto` (16% IVA), and `total`. Returns `201 Created` with the full order response body.
+
+### Request Body
+
+<ParamField body="cedula_cliente" type="string" required>
+  National ID of the customer, e.g. `"V-12345678"`. If no customer record exists for this ID, one is created automatically using the `cliente_nombre`, `cliente_telefono`, and `direccion_envio` values supplied.
+</ParamField>
+
+<ParamField body="cliente_nombre" type="string">
+  Full name of the customer. Used when auto-creating a new customer record. Alias: `nombre_cliente`.
+</ParamField>
+
+<ParamField body="cliente_telefono" type="string">
+  Phone number of the customer. Used when auto-creating a new customer record. Alias: `telefono`.
+</ParamField>
+
+<ParamField body="tipo_pedido" type="string" required>
+  Fulfillment type for the order. Accepted values: `mesa`, `pickup`, `delivery`. Defaults to `mesa` if an unrecognised value is supplied. Alias: `tipo`.
+</ParamField>
+
+<ParamField body="id_mesa" type="integer">
+  Table number. Required when `tipo_pedido` is `mesa`; omit or set to `null` for pickup/delivery. Alias: `mesa`.
+</ParamField>
+
+<ParamField body="direccion_envio" type="string">
+  Delivery address. Stored on the order only when `tipo_pedido` is `delivery`; otherwise ignored. Alias: `direccion`.
+</ParamField>
+
+<ParamField body="items" type="array" required>
+  List of dishes to include in the order. Must contain at least one item. Alias: `detalles`.
+  <Expandable title="Item object fields">
+    <ParamField body="id_plato" type="integer" required>
+      Primary key of the dish to order. Alias: `id_producto`.
+    </ParamField>
+    <ParamField body="cantidad" type="integer" required>
+      Number of units to order. Defaults to `1` if omitted.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+### Response
+
+Returns `201 Created` with the full order object (same shape as the list response), including computed `subtotal`, `iva`, `total`, and an initial `estado_orden` of `recibido`.
+
+---
+
+## Update Order Status
+
+<CodeGroup>
+```bash Mark as preparando
+curl -X PUT https://your-api.com/api/ordenes/42 \
+  -H "Content-Type: application/json" \
+  -d '{ "estado_orden": "preparando" }'
+```
+
+```bash Mark as listo
+curl -X PUT https://your-api.com/api/ordenes/42 \
+  -H "Content-Type: application/json" \
+  -d '{ "estado_orden": "listo" }'
+```
+
+```bash Mark as entregado
+curl -X PUT https://your-api.com/api/ordenes/42 \
+  -H "Content-Type: application/json" \
+  -d '{ "estado_orden": "entregado" }'
+```
+</CodeGroup>
+
+Transitions an existing order to a new status. The request body accepts any of the three field names: `estado_orden`, `Estatus_Orden`, or `estatus` — all are normalised to lowercase before matching. Returns a lightweight confirmation object.
+
+### Path Parameters
+
+<ParamField path="num_ticket" type="integer" required>
+  The ticket number of the order to update.
+</ParamField>
+
+### Request Body
+
+<ParamField body="estado_orden" type="string" required>
+  New status for the order. Accepted values: `recibido`, `preparando`, `listo`, `entregado` (case-insensitive). Aliases: `Estatus_Orden`, `estatus`.
+</ParamField>
+
+### Response
+
+<ResponseField name="status" type="string">
+  Always `"ok"` on success.
+</ResponseField>
+
+<ResponseField name="num_ticket" type="integer">
+  The ticket number of the updated order, echoed back.
+</ResponseField>
+
+<Warning>
+  There is no enforced state machine — you can transition an order to any status from any other status. Implement ordering constraints in your client if you need a strict workflow (e.g. preventing `entregado` → `recibido`).
+</Warning>
+
+---
+
+## Cancel / Delete Order
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE https://your-api.com/api/ordenes/42
+```
+</CodeGroup>
+
+Permanently removes an order and all associated records. The deletion cascades in this relational order: `factura` → `detalle_pedido` → `pedido`. This operation is irreversible.
+
+### Path Parameters
+
+<ParamField path="num_ticket" type="integer" required>
+  The ticket number of the order to cancel and delete.
+</ParamField>
+
+### Response
+
+<ResponseField name="status" type="string">
+  Always `"deleted"` on success.
+</ResponseField>
+
+<ResponseField name="num_ticket" type="integer">
+  The ticket number of the deleted order, echoed back.
+</ResponseField>
+
+<Warning>
+  Deletion is permanent. The associated `factura` and all `detalle_pedido` line items are also removed. There is no soft-delete or archive mechanism.
+</Warning>

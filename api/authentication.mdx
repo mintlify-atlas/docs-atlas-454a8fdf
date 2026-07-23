@@ -1,0 +1,144 @@
+---
+title: "API Authentication in Restaurant Equis"
+sidebarTitle: "Authentication"
+description: "Restaurant Equis API endpoints are open by default — no authentication tokens are required. CORS is controlled via the CORS_ORIGINS environment variable."
+---
+
+Restaurant Equis is a self-hosted, internal tool designed for deployment on a private LAN or a dedicated VPS where the frontend and backend share the same server. The current version (1.1.0) does not implement token-based authentication — every `/api/` endpoint is publicly accessible to any client that can reach the server within the configured CORS origins. This is intentional: the system is built for a trusted internal network where a kitchen display, a cashier terminal, and a manager's laptop are all on the same local network, not the open internet.
+
+---
+
+## No Auth Required
+
+All endpoints accept requests without any `Authorization` header. You do not need an API key, JWT, or session cookie. A bare `curl` call is sufficient:
+
+```bash
+# List all orders — no token needed
+curl http://localhost:5000/api/ordenes
+```
+
+```bash
+# Create a new order — just send the JSON body
+curl -X POST http://localhost:5000/api/ordenes \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tipo_pedido": "mesa",
+    "cedula_cliente": "V-12345678",
+    "id_mesa": 3,
+    "detalles": [
+      { "id_plato": 1, "cantidad": 2, "subtotal": 25.00 }
+    ]
+  }'
+```
+
+<Note>
+  The absence of authentication is a deliberate design choice for v1.0. The security boundary is the **network** (Nginx + firewall rules), not the API layer. See the Production Security Recommendations section below for how to harden this correctly.
+</Note>
+
+---
+
+## CORS Protection
+
+Although the API does not use tokens, the browser's same-origin policy enforces a first layer of protection for web clients. FastAPI's `CORSMiddleware` is configured using the `CORS_ORIGINS` environment variable, which controls which browser origins are permitted to make cross-origin requests.
+
+The middleware configuration in `backend/main.py` is:
+
+```python
+raw_origins = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://158.220.100.226,http://localhost:3000")
+origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+```
+
+<Tabs>
+  <Tab title="Development">
+    During local development no `CORS_ORIGINS` value needs to be set. The middleware is configured with `allow_origins=["*"]`, which permits requests from any browser origin — including `http://localhost:3000` and `http://localhost:5173` (Vite's default port).
+  </Tab>
+  <Tab title="Production">
+    In a production deployment it is strongly recommended to set `CORS_ORIGINS` to the exact public URL of the frontend. Pass a comma-separated list if you have multiple allowed origins:
+
+    ```bash
+    # In your systemd unit or .env file
+    CORS_ORIGINS=http://restauranteequis.158.220.100.226.nip.io
+    ```
+
+    Because the frontend and backend share the same origin through the Nginx reverse proxy, most production browser traffic never triggers a CORS preflight at all — the browser sees it as same-origin.
+  </Tab>
+</Tabs>
+
+---
+
+## Production Security Recommendations
+
+Even without token-based authentication, a well-configured deployment is secure for an internal restaurant environment. Follow these steps:
+
+<Steps>
+  <Step title="Deploy behind Nginx — never expose port 5000 publicly">
+    Uvicorn listens on `127.0.0.1:5000` (loopback only). Nginx is the only process that should bind to port 80/443 and forward `/api/` requests internally. This means the FastAPI process is unreachable from outside the server.
+  </Step>
+  <Step title="Set CORS_ORIGINS to the exact frontend URL">
+    Lock down which browser origins can make cross-origin API calls. Avoid leaving `allow_origins=["*"]` in a production `.env` file.
+
+    ```bash
+    CORS_ORIGINS=http://restauranteequis.158.220.100.226.nip.io
+    ```
+  </Step>
+  <Step title="Keep PostgreSQL port 5432 closed to the internet">
+    PostgreSQL should only accept connections from `localhost`. Never open port 5432 to external IPs. Confirm with your firewall:
+
+    ```bash
+    # With ufw
+    sudo ufw deny 5432
+    ```
+  </Step>
+  <Step title="Use a strong DB_PASSWORD">
+    Set a long, random password in the backend `.env` file. Avoid default or short passwords for the database user, even on a private network:
+
+    ```bash
+    DB_PASSWORD=Str0ng!R4nd0mP4ssw0rd
+    ```
+  </Step>
+  <Step title="Run behind HTTPS with a TLS certificate">
+    Obtain a TLS certificate (for example via Let's Encrypt / Certbot) and configure Nginx to terminate SSL on port 443. This prevents credentials, order data, and inventory figures from being transmitted in plaintext over the LAN or internet.
+  </Step>
+</Steps>
+
+---
+
+## Network Boundary
+
+The intended production topology is a single Linux VPS (or LAN server) where the React frontend build artifacts and the FastAPI backend run side by side. Nginx is the **only** publicly reachable process:
+
+```
+Internet / LAN browser
+        │
+        ▼  port 80 / 443
+    [ Nginx ]
+     /      \
+    /        \
+   ▼          ▼
+SPA files   /api/* → http://127.0.0.1:5000
+(static)        │
+                ▼
+          [ Uvicorn / FastAPI ]
+                │
+                ▼
+          [ PostgreSQL :5432 ]
+          (localhost only)
+```
+
+This architecture means that even though the API has no token authentication, an external attacker cannot reach port 5000 or port 5432 at all — only the Nginx-served paths are exposed.
+
+<Warning>
+  **Never bind Uvicorn directly to `0.0.0.0:5000` on a public server.** If port 5000 is reachable from the internet, any person can call every API endpoint without restriction — reading orders, creating or deleting inventory items, and wiping supplier records. Always bind Uvicorn to `127.0.0.1` (loopback) and let Nginx handle all inbound traffic.
+</Warning>
+
+<Note>
+  Authentication is a planned enhancement for future versions of Restaurant Equis. Version 1.0/1.1 targets a closed, trusted LAN deployment where all users are physical staff inside the restaurant. A future release could introduce role-based JWT authentication — for example, restricting the `DELETE` endpoints to manager-level tokens and the reporting endpoints to supervisors — without breaking the existing endpoint structure.
+</Note>

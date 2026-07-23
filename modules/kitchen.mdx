@@ -1,0 +1,73 @@
+---
+title: "Kitchen Display System for Restaurant Equis"
+sidebarTitle: "Kitchen"
+description: "The Kitchen module gives cooks a real-time view of active orders. Update order status from Recibido to Preparando to Listo with a single tap."
+---
+
+The Kitchen Display System (KDS) is the cooks' real-time command center inside Restaurant Equis. It shows every active order as a card on a responsive grid, auto-refreshes every 30 seconds, plays an audio chime when new orders arrive, and lets kitchen staff advance each order through its preparation lifecycle with a single tap — no keyboard or mouse required.
+
+## Active Orders Feed
+
+The Kitchen module polls `GET /api/ordenes?estatus=activo` to retrieve all orders with a status of `Recibido` or `Preparando`. Completed (`Listo`) orders remain visible on the board until they are removed from the active feed on the next refresh cycle, giving staff a moment to confirm they are ready for dispatch.
+
+The view auto-refreshes every **30 seconds** via a `setInterval` loop. A manual **Actualizar** button is also available in the header for immediate on-demand refresh without waiting for the next cycle.
+
+## Order Card
+
+Each active order is rendered as a self-contained card displaying all information the kitchen team needs:
+
+| Field | Description |
+|---|---|
+| Ticket number (`#id_pedido`) | Large monospace identifier at the top of the card |
+| Elapsed time | Minutes since `hora_creacion`, updated every 30 s |
+| Order type | Mesa + table number, 🛍️ Para Llevar, or 🛵 Delivery |
+| Customer name | Full name and optional phone number |
+| Items list | Each item shows quantity, name, and any special notes highlighted in red |
+| Action button | Advances the order to the next status |
+
+Cards in `Preparando` status that have been open for **10 minutes or more** are highlighted with a red pulsing border as an urgency alert, and the elapsed time counter turns red.
+
+## Status Workflow
+
+Each order progresses through four statuses. The kitchen manages the first three transitions; delivery/collection marks the final step.
+
+<Steps>
+  <Step title="Recibido">
+    The order has just been placed from the POS. The card shows a **▶ Iniciar preparación** button. Tapping it opens a confirmation modal and then calls:
+
+    ```http
+    PUT /api/ordenes/{id_pedido}
+    Content-Type: application/json
+
+    { "Estatus_Orden": "Preparando" }
+    ```
+  </Step>
+  <Step title="Preparando">
+    The kitchen is actively working on the order. The elapsed time counter runs continuously. The card shows a **✓ Despachar** button. When preparation is complete, tapping it opens a confirmation modal and calls:
+
+    ```http
+    PUT /api/ordenes/{id_pedido}
+    Content-Type: application/json
+
+    { "Estatus_Orden": "Listo" }
+    ```
+  </Step>
+  <Step title="Listo">
+    The order is ready for the customer. The card footer changes to a green **✓ Listo para entregar** banner and the action button is replaced. A success toast notification fires: *"Orden #X lista para entregar"*. The order remains on the board until the next auto-refresh clears it from the active feed.
+  </Step>
+  <Step title="Entregado">
+    The order has been handed to the customer or dispatched for delivery. This status is set downstream (e.g. by front-of-house staff or an automated workflow) and removes the order from the kitchen board entirely.
+  </Step>
+</Steps>
+
+Every status transition is confirmed through a modal dialog before the API call is made, preventing accidental taps on a touch screen.
+
+## Sound Alerts
+
+The Kitchen module uses the **Web Audio API** to play a three-note ascending chime (Do–Mi–Sol, 523 Hz → 659 Hz → 784 Hz) whenever the active order count increases between refresh cycles and at least one order was already present. This alerts cooks to new incoming orders without requiring them to watch the screen.
+
+The sound toggle button in the top-right header switches between **Sonido ON** and **Silencio** modes. The current state is persisted in component memory for the session. If the browser does not support the Web Audio API, the notification is silently suppressed without affecting any other functionality.
+
+<Tip>
+  Mount the Kitchen Display on a **tablet in landscape mode** placed at eye level near the cook's station. The responsive grid adapts from 1 column on mobile to 2 on medium screens and 3–4 on large displays. Enable the sound alerts and set the device volume high enough to hear chimes over kitchen noise. Keep the browser tab active (foreground) so the Web Audio API can fire reliably.
+</Tip>
